@@ -609,6 +609,129 @@
   };
 })();
 </script>
+<!-- ===================== MENÚ EN GITHUB: ESPECIES FRECUENTES ===================== -->
+<style>
+  #capaFR{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10;padding:14px;box-sizing:border-box;overflow:auto}
+  #cajaFR{background:#fff;border-radius:12px;max-width:520px;margin:0 auto;overflow:hidden}
+  #cajaFR .cab{background:#2f6db5;color:#fff;font-weight:bold;padding:10px 12px;font-size:16px}
+  #cajaFR .cab2{background:#0e8fb5;color:#fff;font-weight:bold;padding:8px 12px;font-size:14px;margin-top:6px}
+  #cajaFR .nota{font-size:13px;color:#4a5f7a;padding:8px 12px 0}
+  .fr{display:flex;align-items:center;gap:6px;border-bottom:1px solid #e6e6e6;padding:8px 12px}
+  .fr .num{width:20px;color:#2f6db5;font-weight:bold}
+  .fr .nom{flex:1;font-size:16px;font-weight:bold}
+  .fr button{width:40px;height:36px;border:1px solid #bbb;border-radius:8px;background:#f7f7f7;font-size:15px}
+  .fr button:disabled{opacity:.3}
+  .fr .q{color:#d93025}
+  #frVacio{padding:10px 12px;color:#666;font-size:14px}
+  #frIn{display:block;width:calc(100% - 24px);margin:10px 12px 0;padding:10px;font-size:16px;border:1px solid #999;border-radius:8px;box-sizing:border-box;text-transform:uppercase}
+  #frSug{margin:4px 12px 0;border:1px solid #ccc;border-radius:8px;display:none;max-height:200px;overflow:auto}
+  #frSug div{padding:9px 10px;border-top:1px solid #eee;font-size:15px}
+  #frSug div:first-child{border-top:0}
+  #frTop{padding:6px 12px 8px;font-size:14px}
+  #frTop .r{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dotted #ddd}
+  #frGuardar{display:block;width:calc(100% - 24px);margin:12px 12px 6px;padding:12px;font-size:17px;font-weight:bold;border:0;border-radius:8px;background:#1e8e3e;color:#fff}
+  #frCerrar{display:block;width:calc(100% - 24px);margin:0 12px 12px;padding:10px;font-size:15px;font-weight:bold;border:2px solid #2f6db5;border-radius:8px;background:#fff;color:#2f6db5}
+  #frSub{display:block;font-size:13px;color:#666;font-weight:normal;margin-top:2px}
+</style>
+<div id="capaFR"><div id="cajaFR">
+  <div class="cab">⭐ ESPECIES FRECUENTES</div>
+  <div class="nota">Salen primero en la lista de los jueces, en este orden. Máximo 5.</div>
+  <div id="frLista"></div>
+  <input id="frIn" type="text" placeholder="Añadir especie…" autocomplete="off">
+  <div id="frSug"></div>
+  <div class="cab2" id="frTopTit">MÁS CAPTURADAS · MANGA EN CURSO (por número)</div>
+  <div id="frTop"></div>
+  <button id="frGuardar" type="button">GUARDAR</button>
+  <button id="frCerrar" type="button">Cerrar sin guardar</button>
+</div></div>
+<script>
+(function () {
+  var D = { frecuentes: [], especies: [], top: [], manga: 0 }, sel = [];
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function norm(t) { return String(t || '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function g(id) { return document.getElementById(id); }
+  function sub() { var s = g('frSub'); if (s) s.textContent = D.frecuentes.length ? D.frecuentes.join(', ') : 'Ninguna (orden alfabético)'; }
+  function pintar() {
+    var h = sel.map(function (n, i) {
+      return '<div class="fr"><span class="num">' + (i + 1) + '</span><span class="nom">' + esc(n) + '</span>' +
+        '<button data-i="' + i + '" data-a="up"' + (i ? '' : ' disabled') + '>▲</button>' +
+        '<button data-i="' + i + '" data-a="dn"' + (i < sel.length - 1 ? '' : ' disabled') + '>▼</button>' +
+        '<button class="q" data-i="' + i + '" data-a="x">✕</button></div>';
+    }).join('');
+    g('frLista').innerHTML = h || '<div id="frVacio">Sin especies frecuentes: la lista sale en orden alfabético.</div>';
+    Array.prototype.forEach.call(g('frLista').querySelectorAll('button'), function (b) {
+      b.onclick = function () {
+        var i = Number(b.getAttribute('data-i')), a = b.getAttribute('data-a'), t;
+        if (a === 'up' && i > 0) { t = sel[i - 1]; sel[i - 1] = sel[i]; sel[i] = t; }
+        if (a === 'dn' && i < sel.length - 1) { t = sel[i + 1]; sel[i + 1] = sel[i]; sel[i] = t; }
+        if (a === 'x') sel.splice(i, 1);
+        pintar();
+      };
+    });
+    var lleno = sel.length >= 5;
+    g('frIn').disabled = lleno;
+    g('frIn').placeholder = lleno ? 'Ya tiene 5 (quite una para añadir otra)' : 'Añadir especie…';
+    g('frTopTit').textContent = 'MÁS CAPTURADAS · ' + (D.manga ? 'MANGA ' + D.manga : 'MANGA EN CURSO') + ' (por número)';
+    g('frTop').innerHTML = (D.top || []).length ? D.top.map(function (e, i) {
+      return '<div class="r"><span>' + (i + 1) + '. ' + esc(e.n) + '</span><b>' + e.c + '</b></div>';
+    }).join('') : '<div class="r"><span>Aún no hay capturas en esta manga.</span></div>';
+  }
+  function sugerir() {
+    var t = norm(g('frIn').value), box = g('frSug');
+    if (!t) { box.style.display = 'none'; return; }
+    var l = (D.especies || []).filter(function (n) { return norm(n).indexOf(t) >= 0 && sel.indexOf(n) < 0; });
+    l.sort(function (a, b) { return (norm(a).indexOf(t) === 0 ? 0 : 1) - (norm(b).indexOf(t) === 0 ? 0 : 1); });
+    l = l.slice(0, 8);
+    box.innerHTML = l.length ? l.map(function (n) { return '<div data-n="' + esc(n) + '">' + esc(n) + '</div>'; }).join('') : '<div style="color:#999">Sin coincidencias</div>';
+    box.style.display = 'block';
+    Array.prototype.forEach.call(box.querySelectorAll('div[data-n]'), function (d) {
+      d.onclick = function () {
+        if (sel.length < 5) sel.push(d.getAttribute('data-n'));
+        g('frIn').value = ''; box.style.display = 'none'; pintar();
+      };
+    });
+  }
+  g('frIn').oninput = sugerir;
+  function llamar(fn, arg, ok) {
+    g('espera').style.display = 'flex';
+    var run = google.script.run
+      .withSuccessHandler(function (d) { g('espera').style.display = 'none'; D = d || D; sub(); ok && ok(d); })
+      .withFailureHandler(function (e) { g('espera').style.display = 'none'; avisar(e.message || String(e)); });
+    if (arg) run[fn](credencial, arg); else run[fn](credencial);
+  }
+  function abrir() {
+    g('capaFR').style.display = 'block';
+    g('frIn').value = ''; g('frSug').style.display = 'none';
+    sel = D.frecuentes.slice(); pintar();
+    llamar('frecDatos', null, function () { sel = D.frecuentes.slice(); pintar(); });
+  }
+  g('frCerrar').onclick = function () { g('capaFR').style.display = 'none'; };
+  g('frGuardar').onclick = function () {
+    llamar('frecGuardar', sel.slice(), function (d) {
+      g('capaFR').style.display = 'none';
+      if (d && d.aviso) avisar(d.aviso);
+    });
+  };
+  var cargado = false;
+  function poner() {
+    var ja = g('grupoJA');
+    if (!ja || g('filaFR')) return;
+    var f = document.createElement('div');
+    f.className = 'fila'; f.id = 'filaFR';
+    f.innerHTML = '<span class="txt">⭐ Especies frecuentes<span id="frSub"></span></span><span class="flecha">›</span>';
+    f.onclick = abrir;
+    ja.appendChild(f);
+    sub();
+    if (!cargado) {
+      cargado = true;
+      google.script.run.withSuccessHandler(function (d) { if (d) { D = d; sub(); } }).withFailureHandler(function () {}).frecDatos(credencial);
+    }
+  }
+  var l = g('lista');
+  if (l && window.MutationObserver) new MutationObserver(poner).observe(l, { childList: true });
+  poner();
+})();
+</script>
 </div>
 <script>if (!window.APP_K) document.getElementById('dirMenu').style.display = 'none';</script>
 </body>
