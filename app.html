@@ -1722,14 +1722,16 @@
     fijarDorsal();
   }
   g('appPuesto').onchange = function () { irPuesto(this.value); };
+  // ▲ avanza (A1, A2, A3…) y ▼ retrocede; al llegar al final da la vuelta
   function mover(k) {
+    var n = PUESTOS.length;
+    if (!n) return;
     var i = indiceActual();
-    var j = i < 0 ? (k > 0 ? 0 : PUESTOS.length - 1) : i + k;
-    if (j < 0 || j >= PUESTOS.length) return;
+    var j = i < 0 ? (k > 0 ? 0 : n - 1) : (i + k + n) % n;
     irPuesto(PUESTOS[j].p);
   }
-  g('appAnt').onclick = function () { mover(-1); };
-  g('appSig').onclick = function () { mover(1); };
+  g('appAnt').onclick = function () { mover(1); };
+  g('appSig').onclick = function () { mover(-1); };
   g('appMano').onclick = function (ev) { ev.preventDefault(); cambiarDorsal(); try { g('dorsal').focus(); } catch (e) {} };
   var mdApp = mostrarDorsal;
   mostrarDorsal = function () { var r = mdApp.apply(this, arguments); try { sincronizar(); } catch (e) {} return r; };
@@ -1754,12 +1756,13 @@
       var lista = especies.filter(function (e) { return e.g !== 'NULL'; });
       var t = normalizarTexto(g('especie').value), i = -1;
       for (var x = 0; x < lista.length; x++) if (normalizarTexto(lista[x].n) === t) { i = x; break; }
-      var j = i < 0 ? (k > 0 ? 0 : lista.length - 1) : i + k;
-      if (j < 0 || j >= lista.length) return;
+      var n = lista.length;
+      var j = i < 0 ? (k > 0 ? 0 : n - 1) : (i + k + n) % n;
       aplicarEspecie(lista[j]);
     }
-    bUp.onclick = function () { moverEsp(-1); };
-    bDown.onclick = function () { moverEsp(1); };
+    // ▲ avanza (frecuentes y después A, B, C…) y ▼ retrocede, desde la especie que está puesta
+    bUp.onclick = function () { moverEsp(1); };
+    bDown.onclick = function () { moverEsp(-1); };
   })();
 
   // ---------- Confirmación de la manga en las 2 primeras capturas ----------
