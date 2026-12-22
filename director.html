@@ -713,7 +713,15 @@
     });
   };
   var cargado = false;
+  // La línea antigua «Especies frecuentes» de OTROS (la de Telegram) no se muestra aquí: se usa la nueva
+  function quitarVieja() {
+    Array.prototype.forEach.call(document.querySelectorAll('#lista .fila[data-k]'), function (el) {
+      var t = el.querySelector('.txt');
+      if (t && /especies frecuentes/i.test(t.textContent)) el.style.display = 'none';
+    });
+  }
   function poner() {
+    quitarVieja();
     var ja = g('grupoJA');
     if (!ja || g('filaFR')) return;
     var f = document.createElement('div');
