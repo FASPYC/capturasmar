@@ -1559,6 +1559,8 @@
   .appCaja .dos button{flex:1}
   #incFotoV{max-width:100%;max-height:180px;display:none;margin-top:8px;border-radius:8px}
   #incCola{display:none;margin-top:10px;padding:10px;background:#fdecea;border:2px solid #d93025;border-radius:10px;font-size:15px;font-weight:bold;color:#d93025}
+  #espAnt,#btnFlecha{width:56px!important;flex:0 0 56px;margin-top:0!important;padding:0!important;font-size:26px!important;background:#fff!important;color:#2f6db5!important;border:3px solid #2f6db5!important;border-radius:10px}
+  #espTodas{display:block;text-align:center;font-size:14px;color:#2f6db5;text-decoration:underline;font-weight:bold;margin-top:6px}
 </style>
 
 <div id="appCapaConf" class="appCapa"><div class="appCaja">
@@ -1732,6 +1734,33 @@
   var mdApp = mostrarDorsal;
   mostrarDorsal = function () { var r = mdApp.apply(this, arguments); try { sincronizar(); } catch (e) {} return r; };
   cargarPuestos();
+
+
+  // ---------- Especie: flechas ▲ ▼ para pasar de una especie a otra (frecuentes primero) ----------
+  (function () {
+    var fila = document.querySelector('.especieFila');
+    if (!fila) return;
+    var bUp = document.createElement('button');
+    bUp.type = 'button'; bUp.id = 'espAnt'; bUp.textContent = '▲';
+    fila.insertBefore(bUp, fila.firstChild);
+    var bDown = g('btnFlecha');
+    bDown.removeAttribute('onclick');
+    var todas = document.createElement('a');
+    todas.href = '#'; todas.id = 'espTodas'; todas.textContent = '☰ ver todas las especies';
+    g('sugerencias').parentNode.insertBefore(todas, g('sugerencias'));
+    todas.onclick = function (ev) { ev.preventDefault(); verTodas(); };
+    function moverEsp(k) {
+      if (!especies.length) { mensaje('Cargando especies, espere unos segundos...', ''); cargarEspecies(); return; }
+      var lista = especies.filter(function (e) { return e.g !== 'NULL'; });
+      var t = normalizarTexto(g('especie').value), i = -1;
+      for (var x = 0; x < lista.length; x++) if (normalizarTexto(lista[x].n) === t) { i = x; break; }
+      var j = i < 0 ? (k > 0 ? 0 : lista.length - 1) : i + k;
+      if (j < 0 || j >= lista.length) return;
+      aplicarEspecie(lista[j]);
+    }
+    bUp.onclick = function () { moverEsp(-1); };
+    bDown.onclick = function () { moverEsp(1); };
+  })();
 
   // ---------- Confirmación de la manga en las 2 primeras capturas ----------
   var CONF_CB = null, CONF_NO = null;

@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0a3d7a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>MAR COSTA · Capturas (peso)</title>
+<script src="api.js"></script>
+<script>
+  // Sin código de juez se vuelve a la entrada
+  window.APP_K = apiLS('marapp_k');
+  if (!window.APP_K) location.replace('index.html');
+  var APP_CRED = { u: 'k' + (window.APP_K || '') };
+  try { localStorage.setItem('fijarModo', 'P'); } catch (e) {}   // la app siempre trabaja por puestos
+</script>
+</head>
+<body>
+  <style>
+    body{font-family:Arial,sans-serif;margin:0;padding:12px;background:#f4f6f9;color:#111}
+    .cab{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    h2{margin:0;font-size:19px}
+    .tag{background:#e8710a;color:#fff;font-weight:bold;border-radius:8px;padding:4px 10px;font-size:15px}
+    .caja{background:#fff;border:2px solid #2f6db5;border-radius:12px;padding:12px;margin-top:12px}
+    label{display:block;font-weight:bold;font-size:15px;margin-bottom:5px;color:#2f6db5}
+    .fila{display:flex;gap:8px}
+    input{box-sizing:border-box;font-size:26px;border:2px solid #bbb;border-radius:8px;padding:10px;flex:1;min-width:0}
+    input:focus{border-color:#2f6db5;outline:none}
+    button{font-weight:bold;color:#fff;border:0;border-radius:8px;cursor:pointer;font-size:17px;padding:0 14px}
+    button:disabled{opacity:.5}
+    .az{background:#2f6db5}.ve{background:#1e8e3e}.na{background:#e8a20a}.gr{background:#888}
+    #dorsalFijo{display:none;align-items:center;justify-content:space-between;gap:8px}
+    .dn{font-size:28px;font-weight:bold}
+    .sec{font-size:17px;font-weight:bold;color:#1e8e3e}
+    .sec.no{color:#d93025}
+    .tot{font-size:22px;font-weight:bold;margin:2px 0}
+    .lista{font-size:15px;color:#333;margin-top:4px;word-break:break-word}
+    .pm{font-size:18px;font-weight:bold;color:#8a5a00;margin-top:6px}
+    #msg{margin-top:12px;font-size:17px;font-weight:bold;min-height:22px}
+    .ok{color:#1e8e3e}.err{color:#d93025}
+    #datos{display:none}
+    #capa{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);align-items:center;justify-content:center;padding:20px;z-index:9}
+    #ventana{background:#fff;border-radius:12px;padding:18px;max-width:360px;width:100%;font-size:19px;font-weight:bold;text-align:center}
+    #ventana .bot{display:flex;gap:10px;margin-top:16px}
+    #ventana button{flex:1;padding:14px}
+  </style>
+
+  <div class="cab"><h2>Registro por peso</h2><span class="tag" id="tagManga" style="display:none"></span></div>
+
+  <div class="caja">
+    <div id="dorsalPedir">
+      <label for="dorsal">Dorsal</label>
+      <div class="fila">
+        <input id="dorsal" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
+        <button class="az" id="bFijar" onclick="fijarDorsal()">Fijar</button>
+      </div>
+    </div>
+    <div id="dorsalFijo">
+      <div><div class="dn" id="dTxt"></div><div class="sec" id="sTxt"></div></div>
+      <button class="na" style="padding:12px 14px" onclick="cambiarDorsal()">Cambiar dorsal</button>
+    </div>
+  </div>
+
+  <div id="datos">
+    <div class="caja">
+      <div class="tot" id="totTxt"></div>
+      <div class="lista" id="listaTxt"></div>
+      <div class="pm" id="pmTxt"></div>
+    </div>
+
+    <div class="caja">
+      <label for="pesada">Pesada (gramos)</label>
+      <div class="fila">
+        <input id="pesada" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
+        <button class="ve" id="bPesada" onclick="guardar('W')">Guardar pesada</button>
+      </div>
+    </div>
+
+    <div class="caja" id="cajaPieza" style="display:none">
+      <label for="pieza">Pieza mayor (gramos)</label>
+      <div class="fila">
+        <input id="pieza" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
+        <button class="ve" id="bPieza" onclick="guardar('Z')">Guardar pieza</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="msg">Cargando…</div>
+
+  <div id="capa"><div id="ventana"><div id="pregunta"></div>
+    <div class="bot"><button class="ve" id="bSi">Sí, guardar</button><button class="gr" id="bNo">No</button></div></div></div>
+
+  <script>
+    var credencial = APP_CRED;
+    var D = null;          // datos del servidor
+    var dorsal = '';       // 'D12'
+    var ocupado = false;
+
+    function $(id) { return document.getElementById(id); }
+    function mensaje(t, c) { $('msg').textContent = t; $('msg').className = c || ''; }
+    function g(n) { return Number(n).toLocaleString('es-ES'); }
+    function codigo() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+    function soloNumeros(el) { el.addEventListener('input', function () { el.value = el.value.replace(/[^0-9]/g, ''); }); }
+
+    function bloquear(si) {
+      ocupado = si;
+      ['bFijar', 'bPesada', 'bPieza', 'pesada', 'pieza', 'dorsal'].forEach(function (id) { $(id).disabled = si; });
+    }
+
+    function pintarDorsal() {
+      var hay = !!dorsal;
+      $('dorsalPedir').style.display = hay ? 'none' : 'block';
+      $('dorsalFijo').style.display = hay ? 'flex' : 'none';
+      $('datos').style.display = hay ? 'block' : 'none';
+      if (!hay) { $('dorsal').value = ''; $('dorsal').focus(); return; }
+      var n = dorsal.slice(1);
+      var s = D.sorteo[n];
+      $('dTxt').textContent = 'DORSAL ' + n;
+      $('sTxt').textContent = s ? 'SECTOR ' + s : 'SIN SORTEO';
+      $('sTxt').className = 'sec' + (s ? '' : ' no');
+      pintarResumen();
+      $('pesada').focus();
+    }
+
+    function pintarResumen() {
+      var r = D.resumen[dorsal] || { w: [], pm: 0 };
+      var total = r.w.reduce(function (a, b) { return a + b; }, 0);
+      $('totTxt').textContent = 'PESO TOTAL: ' + g(total) + ' g';
+      $('listaTxt').textContent = r.w.length
+        ? r.w.length + (r.w.length === 1 ? ' pesada: ' : ' pesadas: ') + r.w.map(g).join(' + ')
+        : 'Todavía sin pesadas';
+      $('pmTxt').textContent = D.conPieza ? 'PIEZA MAYOR: ' + (r.pm ? g(r.pm) + ' g' : 'sin anotar') : '';
+    }
+
+    function fijarDorsal() {
+      var v = $('dorsal').value.replace(/[^0-9]/g, '');
+      if (!v || Number(v) <= 0) { mensaje('Escriba el número de dorsal.', 'err'); return; }
+      dorsal = 'D' + Number(v);
+      mensaje('');
+      pintarDorsal();
+    }
+
+    function cambiarDorsal() {
+      if (ocupado) return;
+      dorsal = '';
+      mensaje('');
+      pintarDorsal();
+    }
+
+    function guardar(tipo, confirmado, cod) {
+      if (ocupado || !dorsal) return;
+      var campo = tipo === 'W' ? $('pesada') : $('pieza');
+      var v = campo.value.replace(/[^0-9]/g, '');
+      if (!v || Number(v) <= 0) { mensaje(tipo === 'W' ? 'Escriba los gramos de la pesada.' : 'Escriba los gramos de la pieza mayor.', 'err'); campo.focus(); return; }
+      cod = cod || codigo();
+      bloquear(true);
+      mensaje('Guardando…');
+      google.script.run
+        .withSuccessHandler(function (r) {
+          bloquear(false);
+          if (r.confirmar) {
+            preguntar('¿SEGURO? La pesada es de ' + g(r.v) + ' g (más de 20 kg) para el dorsal ' + dorsal.slice(1),
+                      function () { guardar(tipo, true, cod); });
+            mensaje('');
+            return;
+          }
+          D.resumen[r.d] = r.resumen;
+          campo.value = '';
+          mensaje(tipo === 'W' ? '✅ Pesada de ' + g(v) + ' g guardada.' : '✅ Pieza mayor de ' + g(v) + ' g guardada.', 'ok');
+          pintarResumen();
+          campo.focus();
+        })
+        .withFailureHandler(function (e) {
+          bloquear(false);
+          mensaje((e && e.message) || 'No se pudo guardar. Inténtelo de nuevo.', 'err');
+        })
+        .pesoGuardar(credencial, dorsal, tipo, v, !!confirmado, cod, D.mangaJuez);
+    }
+
+    function preguntar(t, si) {
+      $('pregunta').textContent = t;
+      $('capa').style.display = 'flex';
+      $('bSi').onclick = function () { $('capa').style.display = 'none'; si(); };
+      $('bNo').onclick = function () { $('capa').style.display = 'none'; };
+    }
+
+    soloNumeros($('dorsal')); soloNumeros($('pesada')); soloNumeros($('pieza'));
+    $('dorsal').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') fijarDorsal(); });
+    $('pesada').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') guardar('W'); });
+    $('pieza').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') guardar('Z'); });
+
+    google.script.run
+      .withSuccessHandler(function (r) {
+        D = r;
+        if (D.manga) { $('tagManga').textContent = 'MANGA ' + D.manga; $('tagManga').style.display = ''; }
+        $('cajaPieza').style.display = D.conPieza ? 'block' : 'none';
+        dorsal = D.dorsal || '';
+        mensaje('');
+        pintarDorsal();
+      })
+      .withFailureHandler(function (e) { mensaje((e && e.message) || 'No se pudo abrir el formulario.', 'err'); })
+      .pesoIniciar(credencial);
+  </script>
+
+<!-- ===================== PIEZA MAYOR BLOQUEADA HASTA QUE HAYA UNA PESADA ===================== -->
+<script>
+  (function () {
+    function reglaPieza() {
+      if (!D || !dorsal || !D.conPieza) return;
+      var r = D.resumen[dorsal] || { w: [] };
+      var no = !r.w.length;
+      $('pieza').disabled = no || ocupado;
+      $('bPieza').disabled = no || ocupado;
+      $('pieza').placeholder = no ? 'Primero una pesada' : '';
+      $('cajaPieza').style.opacity = no ? '.5' : '1';
+    }
+    var pintarResumenBase = pintarResumen;
+    pintarResumen = function () { pintarResumenBase(); reglaPieza(); };
+    var bloquearBase = bloquear;
+    bloquear = function (si) { bloquearBase(si); if (!si) reglaPieza(); };
+  })();
+</script>
+
+<!-- ===================== CON PIEZA MAYOR: PRIMERO LA PIEZA, DESPUÉS LAS PESADAS (sustituye a la regla anterior) ===================== -->
+<script>
+  (function () {
+    function reglaPesada() {
+      if (!D || !dorsal || !D.conPieza) return;
+      var r = D.resumen[dorsal] || { w: [], pm: 0 };
+      var sinPieza = !(r.pm > 0);
+      // Pieza mayor: siempre activa (se puede cambiar por una más grande)
+      $('pieza').disabled = ocupado;
+      $('bPieza').disabled = ocupado;
+      $('pieza').placeholder = '';
+      $('cajaPieza').style.opacity = '1';
+      // Pesada: en gris hasta que haya pieza mayor
+      $('pesada').disabled = sinPieza || ocupado;
+      $('bPesada').disabled = sinPieza || ocupado;
+      $('pesada').placeholder = sinPieza ? 'Primero la pieza mayor' : '';
+      $('pesada').parentNode.parentNode.style.opacity = sinPieza ? '.5' : '1';
+    }
+    var pintarResumenAnt = pintarResumen;
+    pintarResumen = function () { pintarResumenAnt(); reglaPesada(); };
+    var bloquearAnt = bloquear;
+    bloquear = function (si) { bloquearAnt(si); if (!si) reglaPesada(); };
+    // Al fijar el dorsal, el cursor va a la pieza mayor si todavía no la tiene
+    var pintarDorsalAnt = pintarDorsal;
+    pintarDorsal = function () {
+      pintarDorsalAnt();
+      if (D && dorsal && D.conPieza && !((D.resumen[dorsal] || {}).pm > 0)) $('pieza').focus();
+    };
+  })();
+</script>
+
+<!-- ===================== PESO SIN COBERTURA: SE GUARDA EN EL MÓVIL Y SE ENVÍA SOLO ===================== -->
+<script>
+  (function () {
+    var CLAVE_W = 'marwpend_' + credencial.u;
+    function leerL(k, def) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
+    function guardarL(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+    var colaW = leerL(CLAVE_W, []);
+    var enviandoW = false, tReintentoW = null;
+
+    function esRed(e) {
+      var t = String((e && e.message) || e || '');
+      return !navigator.onLine || /network|http 0|failed to fetch|conexi|timeout|tiempo de espera/i.test(t);
+    }
+
+    // Recuadro rojo con lo pendiente
+    var caja = document.createElement('div');
+    caja.style.cssText = 'display:none;margin-top:12px;padding:12px;background:#fdecea;border:2px solid #d93025;border-radius:10px;' +
+                         'font-size:17px;font-weight:bold;color:#d93025;white-space:pre-line';
+    document.getElementById('msg').parentNode.insertBefore(caja, document.getElementById('msg').nextSibling);
+    function pintarColaW() {
+      if (!colaW.length) { caja.style.display = 'none'; return; }
+      caja.textContent = '📶 SIN COBERTURA · PENDIENTES DE ENVÍO (' + colaW.length + '):\n' +
+        colaW.map(function (x) { return 'Dorsal ' + x.d.slice(1) + ' · ' + (x.t === 'W' ? 'Pesada ' : 'Pieza mayor ') + g(x.v) + ' g'; }).join('\n') +
+        '\nSe enviarán solas al volver la cobertura.';
+      caja.style.display = 'block';
+    }
+    function guardarColaW() { guardarL(CLAVE_W, colaW); pintarColaW(); }
+
+    // Sin cobertura: a la cola y el total se actualiza en el móvil
+    function encolar(item, campo) {
+      colaW.push(item);
+      guardarColaW();
+      var r = D.resumen[item.d] || { w: [], pm: 0 };
+      if (item.t === 'W') r.w.push(Number(item.v)); else r.pm = Math.max(r.pm || 0, Number(item.v));
+      D.resumen[item.d] = r;
+      campo.value = '';
+      mensaje('📶 Sin cobertura: ' + (item.t === 'W' ? 'pesada' : 'pieza mayor') + ' de ' + g(item.v) + ' g guardada en el móvil. Se enviará sola.', 'ok');
+      if (item.d === dorsal) pintarResumen();
+      campo.focus();
+      reintentar(5000);
+    }
+    function reintentar(ms) { clearTimeout(tReintentoW); tReintentoW = setTimeout(procesarColaW, ms); }
+
+    function procesarColaW() {
+      if (enviandoW || !colaW.length) return;
+      enviandoW = true;
+      var it = colaW[0];
+      google.script.run
+        .withSuccessHandler(function (r) {
+          enviandoW = false;
+          colaW.shift(); guardarColaW();
+          if (r && r.resumen) { D.resumen[r.d] = r.resumen; if (r.d === dorsal) pintarResumen(); }
+          if (!colaW.length) mensaje('✅ Pesos pendientes enviados.', 'ok');
+          procesarColaW();
+        })
+        .withFailureHandler(function (e) {
+          enviandoW = false;
+          if (esRed(e)) { reintentar(8000); return; }
+          colaW.shift(); guardarColaW();
+          mensaje('⚠️ Dato pendiente del dorsal ' + it.d.slice(1) + ' (' + g(it.v) + ' g) NO guardado: ' + e.message, 'err');
+          procesarColaW();
+        })
+        .pesoGuardar(credencial, it.d, it.t, it.v, true, it.c, it.mg);   // sin cobertura: sin pedir confirmación
+    }
+
+    // Guardar: con cobertura como siempre; sin cobertura, a la cola
+    guardar = function (tipo, confirmado, cod) {
+      if (ocupado || !dorsal) return;
+      var campo = tipo === 'W' ? $('pesada') : $('pieza');
+      var v = campo.value.replace(/[^0-9]/g, '');
+      if (!v || Number(v) <= 0) { mensaje(tipo === 'W' ? 'Escriba los gramos de la pesada.' : 'Escriba los gramos de la pieza mayor.', 'err'); campo.focus(); return; }
+      var item = { c: cod || codigo(), d: dorsal, t: tipo, v: v, mg: D.mangaJuez };
+      if (colaW.length) { encolar(item, campo); procesarColaW(); return; }   // mantener el orden
+      bloquear(true);
+      mensaje('Guardando…');
+      google.script.run
+        .withSuccessHandler(function (r) {
+          bloquear(false);
+          if (r.confirmar) {
+            preguntar('¿SEGURO? La pesada es de ' + g(r.v) + ' g (más de 20 kg) para el dorsal ' + dorsal.slice(1),
+                      function () { guardar(tipo, true, item.c); });
+            mensaje('');
+            return;
+          }
+          D.resumen[r.d] = r.resumen;
+          campo.value = '';
+          mensaje(tipo === 'W' ? '✅ Pesada de ' + g(v) + ' g guardada.' : '✅ Pieza mayor de ' + g(v) + ' g guardada.', 'ok');
+          pintarResumen();
+          campo.focus();
+        })
+        .withFailureHandler(function (e) {
+          bloquear(false);
+          if (esRed(e)) { encolar(item, campo); return; }
+          mensaje((e && e.message) || 'No se pudo guardar. Inténtelo de nuevo.', 'err');
+        })
+        .pesoGuardar(credencial, item.d, tipo, v, !!confirmado, item.c, item.mg);
+    };
+
+    window.addEventListener('online', function () { reintentar(500); });
+    setInterval(function () { if (colaW.length) procesarColaW(); }, 15000);
+    window.addEventListener('beforeunload', function (ev) { if (colaW.length) { ev.preventDefault(); ev.returnValue = ''; } });
+    pintarColaW();
+    reintentar(2000);
+  })();
+</script>
+
+<!-- ===================== PESO: PIEZA MAYOR ARRIBA Y PESADA DEBAJO ===================== -->
+<script>
+  (function () {
+    var pieza = document.getElementById('cajaPieza');
+    var cajaPesada = document.getElementById('pesada').parentNode.parentNode;
+    if (pieza && cajaPesada && cajaPesada.parentNode) cajaPesada.parentNode.insertBefore(pieza, cajaPesada);
+  })();
+</script>
+
+<!-- ===================== PESO: NOMBRE DEL DEPORTISTA DEBAJO DEL DORSAL ===================== -->
+<script>
+  (function () {
+    var NOMBRES = {};
+    var n = document.createElement('div');
+    n.id = 'nTxt';
+    n.style.cssText = 'font-size:18px;font-weight:bold;color:#333;margin:2px 0';
+    var dT = document.getElementById('dTxt');
+    dT.parentNode.insertBefore(n, dT.nextSibling);
+
+    function ponerNombre() {
+      n.textContent = dorsal ? (NOMBRES[dorsal.slice(1)] || '') : '';
+    }
+    var pintarDorsalNombre = pintarDorsal;
+    pintarDorsal = function () { pintarDorsalNombre(); ponerNombre(); };
+
+    google.script.run
+      .withSuccessHandler(function (s) { try { NOMBRES = JSON.parse(s) || {}; } catch (e) {} ponerNombre(); })
+      .nombresFormulario(credencial);
+  })();
+</script>
+
+<!-- ===================== CAPA DE LA APP EN REGISTRO POR PESO ===================== -->
+<style>
+  body{padding-bottom:96px!important}
+  .cab,#dorsalFijo{display:none!important}
+  #appTop button,#appCapaConf button,#appCapaInc button,#btnPermiso,#btnComprobar{font-weight:bold}
+  .appCaja button{width:100%;margin-top:12px;padding:16px;font-size:19px;color:#fff;background:#2f6db5;border:0;border-radius:10px}
+  .appCaja button.verde{background:#1e8e3e}.appCaja button.rojo{background:#d93025}.appCaja button.sec{background:#fff;color:#2f6db5;border:3px solid #2f6db5}
+  #btnPermiso,#btnComprobar{width:100%;margin-top:12px;padding:16px;font-size:18px;border-radius:10px}
+  #btnComprobar{display:none;background:#fff;color:#2f6db5;border:2px solid #2f6db5}
+  #appTop{margin:-4px 0 6px}
+  #appJuez{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:bold;color:#4a5f7a}
+  #appJuez a{color:#4a5f7a;font-size:12px;text-decoration:underline}
+  #appRed.off{color:#d93025}
+  #appFila1{display:flex;gap:8px;margin-top:6px}
+  #appManga{flex:1.3;min-width:0;width:auto;font-size:24px;font-weight:bold;background:#0e8fb5;color:#fff;border:0;border-radius:10px;padding:8px 10px}
+  #appFecha{flex:1;background:#e3ecf7;border-radius:10px;text-align:center;font-weight:bold;font-size:16px;color:#0a3d7a;padding:4px;line-height:1.3}
+  #appFecha small{display:block;font-size:14px;color:#4a5f7a}
+  #appFila2{display:flex;gap:6px;margin-top:8px;align-items:stretch}
+  #appFila2 button{width:56px;margin:0;padding:0;font-size:26px;background:#fff;color:#2f6db5;border:3px solid #2f6db5;border-radius:10px}
+  #appPuesto{flex:1;min-width:0;width:auto;font-size:22px;font-weight:bold;padding:8px;border:2px solid #2f6db5;border-radius:10px;background:#e3ecf7;color:#111}
+  #appDep{text-align:center;font-size:16px;font-weight:bold;color:#333;margin:6px 0 0;min-height:20px}
+  #appDep b{background:#1e5aa8;color:#fff;padding:1px 8px;border-radius:6px;margin-right:6px}
+  #appMano{display:block;text-align:center;font-size:14px;color:#2f6db5;text-decoration:underline;font-weight:bold;margin-top:4px}
+  #appBarra{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 12px;background:#f4f6f9;border-top:1px solid #d5dde8;z-index:50}
+  #appBarra button{flex:1;margin:0;padding:14px 4px;font-size:17px;background:#fff;color:#2f6db5;border:2px solid #2f6db5;border-radius:10px}
+  #appBarra button.inc{color:#b45309;border-color:#e8710a}
+  #btnPermiso{display:none;background:#e8a20a;color:#111}
+  .papG{color:#7a7a7a;background:#eeeeee;border-radius:6px;padding:4px 8px;margin:3px 0;font-weight:bold}
+  .papY{color:#111;background:#fff4c2;border:2px solid #e0a800;border-radius:6px;padding:3px 8px;margin:3px 0;font-weight:bold}
+  .papT{margin-top:6px;font-size:16px}
+  .appCapa{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2000;align-items:flex-start;justify-content:center;padding:14px;overflow:auto}
+  .appCaja{background:#fff;border-radius:12px;padding:14px;width:100%;max-width:440px;box-sizing:border-box}
+  .appCaja h3{margin:0 0 8px;font-size:20px}
+  .appCaja p{font-size:19px;font-weight:bold;margin:6px 0 10px}
+  .appCaja textarea{width:100%;box-sizing:border-box;min-height:110px;font-size:18px;padding:10px;border:2px solid #bbb;border-radius:10px;font-family:Arial,sans-serif}
+  .appCaja .dos{display:flex;gap:8px}
+  .appCaja .dos button{flex:1}
+  #incFotoV{max-width:100%;max-height:180px;display:none;margin-top:8px;border-radius:8px}
+  #incCola{display:none;margin-top:10px;padding:10px;background:#fdecea;border:2px solid #d93025;border-radius:10px;font-size:15px;font-weight:bold;color:#d93025}
+</style>
+
+<div id="appCapaConf" class="appCapa"><div class="appCaja">
+  <p id="appConfTxt"></p>
+  <div class="dos"><button class="verde" id="appConfSi">SÍ, ES CORRECTO</button><button class="rojo" id="appConfNo">NO</button></div>
+</div></div>
+
+<div id="appCapaInc" class="appCapa"><div class="appCaja">
+  <h3>⚠️ Incidencia para el director</h3>
+  <textarea id="incTxt" placeholder="Escriba aquí lo ocurrido…"></textarea>
+  <input id="incFoto" type="file" accept="image/*" capture="environment" style="display:none">
+  <button class="sec" id="incBFoto" type="button">📷 Adjuntar foto</button>
+  <img id="incFotoV" alt="">
+  <div class="dos"><button class="verde" id="incEnviar" type="button">ENVIAR</button><button class="sec" id="incCerrar" type="button">CANCELAR</button></div>
+</div></div>
+
+<script>
+(function () {
+  if (window._appCapaPeso) return;
+  window._appCapaPeso = true;
+  var g = function (id) { return document.getElementById(id); };
+  var K = window.APP_K;
+  var CFG = apiLS('marapp_cfg') || {};
+  var PISO = Number(apiLS('marapp_piso_' + K) || 0);
+  window.APP_MANGA = Number(apiLS('marapp_manga_' + K) || 0);
+  var PUESTOS = [], NOMS = apiLS('marnom_' + K) || {};
+
+  function escH(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  // ---------- Cabecera: juez, cobertura, manga, fecha y puesto (igual que en grupos) ----------
+  var top = document.createElement('div');
+  top.id = 'appTop';
+  top.innerHTML =
+    '<div id="appJuez"><span>👤 <span id="appNom"></span> · <span id="appRed">📶 conectado</span></span><a href="#" id="appSalir">cambiar juez</a></div>' +
+    '<div id="appFila1"><select id="appManga"></select><div id="appFecha"></div></div>' +
+    '<div id="appFila2"><button type="button" id="appAnt">▲</button><select id="appPuesto"><option value="">Elija puesto…</option></select><button type="button" id="appSig">▼</button></div>' +
+    '<div id="appDep"></div><a href="#" id="appMano">✎ escribir dorsal a mano</a>';
+  document.body.insertBefore(top, document.body.firstChild);
+
+  var barraB = document.createElement('div');
+  barraB.id = 'appBarra';
+  barraB.innerHTML = '<button type="button" class="inc" id="appInc">⚠️ Incidencia</button>';
+  document.body.appendChild(barraB);
+
+  var bPerm = document.createElement('button');
+  bPerm.id = 'btnPermiso'; bPerm.type = 'button'; bPerm.textContent = '🔐 Pedir permiso al director';
+  var bComp = document.createElement('button');
+  bComp.id = 'btnComprobar'; bComp.type = 'button'; bComp.textContent = '🔄 Comprobar de nuevo';
+  g('msg').parentNode.insertBefore(bComp, g('msg').nextSibling);
+  g('msg').parentNode.insertBefore(bPerm, g('msg').nextSibling);
+  bComp.onclick = function () { location.reload(); };
+
+  function pintarRed(on) {
+    var r = g('appRed');
+    r.textContent = on ? '📶 conectado' : '📵 sin cobertura';
+    r.className = on ? '' : 'off';
+  }
+  window.addEventListener('apiestado', function (e) { pintarRed(e.detail); });
+  pintarRed(navigator.onLine);
+
+  function pintarCabecera() {
+    g('appNom').textContent = CFG.juez || '';
+    var n = Number(CFG.nMangas) || 1;
+    var piso = Math.max(PISO, Number(CFG.mangaApp) || 0);
+    if (!window.APP_MANGA) window.APP_MANGA = Math.max(piso, Number(CFG.enCurso) || 1);
+    var h = '';
+    for (var m = 1; m <= n; m++) {
+      h += '<option value="' + m + '"' + (m < piso ? ' disabled' : '') + (m === window.APP_MANGA ? ' selected' : '') + '>MANGA ' + m + '</option>';
+    }
+    g('appManga').innerHTML = h;
+    var hor = (CFG.horarios || [])[window.APP_MANGA - 1] || {};
+    g('appFecha').innerHTML = hor.f ? '📅 ' + escH(hor.f) + '<small>' + escH(hor.ini) + (hor.fin ? ' – ' + escH(hor.fin) : '') + '</small>' : '&nbsp;';
+  }
+  function fijarMangaLocal(m) {
+    window.APP_MANGA = m;
+    apiLS('marapp_manga_' + K, m);
+    if (m > PISO) { PISO = m; apiLS('marapp_piso_' + K, m); }
+    pintarCabecera();
+  }
+  function enviarManga() {
+    var m = window.APP_MANGA;
+    if (!m) return;
+    apiPost({ a: 'manga', k: K, m: m }).then(function (r) {
+      apiLS('marapp_mpend_' + K, 0);
+      CFG.mangaApp = r.mangaApp; apiLS('marapp_cfg', CFG);
+    }, function (e) {
+      if (e.red) { apiLS('marapp_mpend_' + K, 1); return; }
+      mensaje(e.message, 'err');
+    });
+  }
+  g('appManga').onchange = function () {
+    var m = Number(this.value), ant = window.APP_MANGA;
+    if (m === ant) return;
+    if (m < ant) { this.value = ant; mensaje('No puede volver a una manga anterior. Pida permiso al director.', 'err'); return; }
+    preguntarApp('¿Pasar a la MANGA ' + m + '?\n\nDespués no podrá volver a la manga ' + ant + '.', function () {
+      fijarMangaLocal(m);
+      apiLS('marapp_conf_' + K + '_' + m, 0);
+      enviarManga();
+    }, function () { g('appManga').value = ant; });
+  };
+  apiPost({ a: 'entrar', k: K }).then(function (r) {
+    CFG = r; apiLS('marapp_cfg', r);
+    if ((Number(r.mangaApp) || 0) < PISO && !apiLS('marapp_mpend_' + K)) { PISO = Number(r.mangaApp) || 0; apiLS('marapp_piso_' + K, PISO); }
+    pintarCabecera();
+    if (!apiLS('marapp_manga_' + K)) { fijarMangaLocal(window.APP_MANGA); enviarManga(); }
+  }, function (e) {
+    if (!e.red && /Código no válido|No está autorizado/.test(e.message)) { mensaje(e.message, 'err'); }
+  });
+  pintarCabecera();
+  setInterval(function () { if (apiLS('marapp_mpend_' + K)) enviarManga(); }, 20000);
+
+  g('appSalir').onclick = function (ev) {
+    ev.preventDefault();
+    var pend = (apiLS('marwpend_' + credencial.u) || []).length;
+    if (pend) { mensaje('Tiene datos pendientes de envío. Espere a tener cobertura antes de cambiar de juez.', 'err'); return; }
+    preguntarApp('¿Salir y entrar con otro código de juez?', function () {
+      try { localStorage.removeItem('marapp_k'); } catch (e) {}
+      location.replace('index.html');
+    });
+  };
+
+  // ---------- Puesto: desplegable con ▲ ▼ ----------
+  function cargarPuestos() {
+    google.script.run.withSuccessHandler(function (s) {
+      var a = [];
+      try { a = typeof s === 'string' ? JSON.parse(s) : (s || []); } catch (e) {}
+      PUESTOS = a.filter(function (x) { return x && /^[A-Z][0-9]+$/.test(x.p); }).map(function (x) { return { p: x.p, d: String(x.d), n: x.n || '' }; });
+      PUESTOS.sort(function (a, b) {
+        if (a.p.charAt(0) !== b.p.charAt(0)) return a.p.charAt(0) < b.p.charAt(0) ? -1 : 1;
+        return parseInt(a.p.slice(1), 10) - parseInt(b.p.slice(1), 10);
+      });
+      g('appPuesto').innerHTML = '<option value="">Elija puesto…</option>' +
+        PUESTOS.map(function (x) { return '<option value="' + x.p + '">' + x.p + '</option>'; }).join('');
+      sincronizar();
+    }).withFailureHandler(function () {}).puestosFormulario(credencial);
+    google.script.run.withSuccessHandler(function (s) {
+      try { NOMS = (typeof s === 'string' ? JSON.parse(s) : s) || {}; apiLS('marnom_' + K, NOMS); } catch (e) {}
+      sincronizar();
+    }).withFailureHandler(function () {}).nombresFormulario(credencial);
+  }
+  function indiceActual() {
+    if (!dorsal) return -1;
+    var n = String(parseInt(String(dorsal).replace(/\D/g, ''), 10));
+    for (var i = 0; i < PUESTOS.length; i++) if (PUESTOS[i].d === n) return i;
+    return -1;
+  }
+  function sincronizar() {
+    var i = indiceActual();
+    var x = i >= 0 ? PUESTOS[i] : null;
+    g('appPuesto').value = x ? x.p : '';
+    window.APP_PUESTO = x ? x.p : '';
+    var n = dorsal ? String(dorsal).replace(/\D/g, '') : '';
+    var nom = x ? x.n : String(NOMS[n] || '').replace(/^\s*\d+\s*-\s*/, '');
+    g('appDep').innerHTML = n ? '<b>D' + escH(n) + '</b>' + escH(nom) : '';
+    g('appMano').style.display = dorsal ? 'block' : 'none';
+  }
+  function irPuesto(p) {
+    var x = null;
+    for (var i = 0; i < PUESTOS.length; i++) if (PUESTOS[i].p === p) x = PUESTOS[i];
+    if (!x || !D || ocupado) return;
+    dorsal = 'D' + Number(x.d);
+    mensaje('');
+    pintarDorsal();
+  }
+  g('appPuesto').onchange = function () { irPuesto(this.value); };
+  function mover(k) {
+    var i = indiceActual();
+    var j = i < 0 ? (k > 0 ? 0 : PUESTOS.length - 1) : i + k;
+    if (j < 0 || j >= PUESTOS.length) return;
+    irPuesto(PUESTOS[j].p);
+  }
+  g('appAnt').onclick = function () { mover(-1); };
+  g('appSig').onclick = function () { mover(1); };
+  g('appMano').onclick = function (ev) { ev.preventDefault(); cambiarDorsal(); try { g('dorsal').focus(); } catch (e) {} };
+  var pdApp = pintarDorsal;
+  pintarDorsal = function () { var r = pdApp.apply(this, arguments); try { sincronizar(); g('dorsalPedir').parentNode.style.display = dorsal ? 'none' : ''; } catch (e) {} return r; };
+  // El total y la pieza mayor de cada dorsal quedan en el móvil (para abrir sin cobertura)
+  var prApp = pintarResumen;
+  pintarResumen = function () { var r = prApp.apply(this, arguments); try { if (D && D.resumen) apiLS('marpesoD_' + K, D.resumen); } catch (e) {} return r; };
+  cargarPuestos();
+
+  // ---------- Confirmación de la manga en los 2 primeros datos ----------
+  var CONF_CB = null, CONF_NO = null;
+  function preguntarApp(t, si, no) {
+    g('appConfTxt').textContent = t;
+    g('appConfTxt').style.whiteSpace = 'pre-line';
+    CONF_CB = si; CONF_NO = no || null;
+    g('appCapaConf').style.display = 'flex';
+  }
+  g('appConfSi').onclick = function () { g('appCapaConf').style.display = 'none'; var f = CONF_CB; CONF_CB = null; if (f) f(); };
+  g('appConfNo').onclick = function () { g('appCapaConf').style.display = 'none'; var f = CONF_NO; CONF_NO = null; if (f) f(); };
+  var guardarApp = guardar;
+  guardar = function (tipo, confirmado, cod) {
+    var args = arguments, yo = this;
+    var m = window.APP_MANGA, k = 'marapp_conf_' + K + '_' + m;
+    var n = Number(apiLS(k) || 0);
+    if (n >= 2 || confirmado) return guardarApp.apply(yo, args);
+    var campo = tipo === 'W' ? g('pesada') : g('pieza');
+    if (!dorsal || !String(campo.value).replace(/[^0-9]/g, '')) return guardarApp.apply(yo, args);
+    preguntarApp('¿Está introduciendo datos de la MANGA ' + m + '?', function () {
+      apiLS(k, n + 1);
+      guardarApp.apply(yo, args);
+    });
+  };
+
+  // ---------- Permiso con el bot cerrado ----------
+  new MutationObserver(function () {
+    bPerm.style.display = /bot est[aá] cerrado|pida permiso/i.test(g('msg').textContent) ? 'block' : 'none';
+  }).observe(g('msg'), { childList: true, characterData: true, subtree: true });
+  bPerm.onclick = function () {
+    bPerm.disabled = true;
+    apiPost({ a: 'permiso', k: K }).then(function () {
+      bPerm.disabled = false;
+      mensaje('🔐 Petición enviada al director. Cuando le autorice, pulse «Comprobar de nuevo».', 'ok');
+      bComp.style.display = 'block';
+    }, function (e) { bPerm.disabled = false; mensaje(e.red ? 'Sin cobertura: no se puede pedir permiso ahora.' : e.message, 'err'); });
+  };
+
+  // ---------- Incidencias (texto y/o foto), también sin cobertura ----------
+  var CLAVE_I = 'marinc_' + K, colaI = apiLS(CLAVE_I) || [], FOTO = '', enviandoI = false;
+  var cajaI = document.createElement('div');
+  cajaI.id = 'incCola';
+  g('msg').parentNode.insertBefore(cajaI, g('msg'));
+  function pintarI() {
+    cajaI.style.display = colaI.length ? 'block' : 'none';
+    cajaI.textContent = '⚠️ Incidencias pendientes de envío: ' + colaI.length + ' (se enviarán solas al volver la cobertura)';
+  }
+  function procesarI() {
+    if (enviandoI || !colaI.length) return;
+    enviandoI = true;
+    var it = colaI[0];
+    apiPost({ a: 'incidencia', k: K, txt: it.txt, foto: it.foto, t: it.t, mg: it.mg, pu: it.pu, d: it.d }, 60000).then(function () {
+      enviandoI = false; colaI.shift(); apiLS(CLAVE_I, colaI); pintarI();
+      mensaje('✅ Incidencia enviada al director.', 'ok');
+      procesarI();
+    }, function (e) {
+      enviandoI = false;
+      if (!e.red) { colaI.shift(); apiLS(CLAVE_I, colaI); pintarI(); mensaje('⚠️ Incidencia no enviada: ' + e.message, 'err'); }
+    });
+  }
+  function reducir(file, cb) {
+    var lector = new FileReader();
+    lector.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var max = 1280, w = img.width, h = img.height, e = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement('canvas'); c.width = Math.round(w * e); c.height = Math.round(h * e);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        cb(c.toDataURL('image/jpeg', 0.7));
+      };
+      img.src = lector.result;
+    };
+    lector.readAsDataURL(file);
+  }
+  g('appInc').onclick = function () { g('incTxt').value = ''; FOTO = ''; g('incFotoV').style.display = 'none'; g('appCapaInc').style.display = 'flex'; };
+  g('incCerrar').onclick = function () { g('appCapaInc').style.display = 'none'; };
+  g('incBFoto').onclick = function () { g('incFoto').click(); };
+  g('incFoto').onchange = function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    reducir(f, function (d) { FOTO = d; g('incFotoV').src = d; g('incFotoV').style.display = 'block'; });
+  };
+  g('incEnviar').onclick = function () {
+    var t = g('incTxt').value.trim();
+    if (!t && !FOTO) { alert('Escriba la incidencia o adjunte una foto.'); return; }
+    colaI.push({ txt: t, foto: FOTO ? FOTO.split(',')[1] : '', t: Date.now(), mg: window.APP_MANGA, pu: window.APP_PUESTO || '', d: dorsal || '' });
+    apiLS(CLAVE_I, colaI);
+    g('appCapaInc').style.display = 'none';
+    pintarI();
+    mensaje('⚠️ Incidencia guardada. Enviando…', 'ok');
+    procesarI();
+  };
+  pintarI();
+  window.addEventListener('online', procesarI);
+  setInterval(procesarI, 20000);
+})();
+</script>
+
+</body>
+</html>

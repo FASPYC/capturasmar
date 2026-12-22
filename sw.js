@@ -1,6 +1,6 @@
 // La app abre sin cobertura: se guardan las páginas en el móvil y se actualizan cuando hay conexión
-var CACHE = 'capturasmar-v1';
-var ARCHIVOS = ['./', './index.html', './app.html', './director.html', './api.js', './manifest.json', './icon-192.png', './icon-512.png'];
+var CACHE = 'capturasmar-v2';
+var ARCHIVOS = ['./', './index.html', './app.html', './peso.html', './director.html', './api.js', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARCHIVOS); }).then(function () { return self.skipWaiting(); }));
 });

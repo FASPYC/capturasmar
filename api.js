@@ -3,7 +3,7 @@
 var API_URL = 'https://script.google.com/macros/s/AKfycbzrHhosW0f0POujDtQlLH-bnAGzz80iXQyuxYo4-QTf5txYbL8RQDhPCuHziBEW4j8mZg/exec';
 
 // Respuestas que se guardan en el móvil para poder abrir la app sin cobertura
-var API_GUARDAR = { iniciarFormulario: 1, obtenerEspecies: 1, puestosFormulario: 1, nombresFormulario: 1, sorteoFormulario: 1, mangaFormulario: 1 };
+var API_GUARDAR = { iniciarFormulario: 1, pesoIniciar: 1, obtenerEspecies: 1, puestosFormulario: 1, nombresFormulario: 1, sorteoFormulario: 1, mangaFormulario: 1 };
 
 var API_ESTADO = { online: navigator.onLine, ultimoOk: 0 };
 function apiAvisarEstado(online) {
@@ -48,7 +48,7 @@ function apiLlamar(fn, args, ok, ko) {
   var k = window.APP_K || '';
   var extra = {};
   // Hora del móvil de cada captura: la del primer intento de envío (se guarda para los reintentos)
-  var c = fn === 'registrarGrupos' ? args[6] : (fn === 'registrarPuntos' ? args[3] : null);
+  var c = fn === 'registrarGrupos' ? args[6] : (fn === 'registrarPuntos' ? args[3] : (fn === 'pesoGuardar' ? args[5] : null));
   if (c) {
     var hk = 'mart_' + c, h = apiLS(hk);
     if (!h) h = apiLS(hk, Date.now());
@@ -56,12 +56,15 @@ function apiLlamar(fn, args, ok, ko) {
     // La manga es la que ha elegido el juez en la app
     if (fn === 'registrarGrupos') args[7] = window.APP_MANGA || args[7];
     if (fn === 'registrarPuntos') args[4] = window.APP_MANGA || args[4];
+    if (fn === 'pesoGuardar') args[6] = window.APP_MANGA || args[6];
   }
   extra.pu = window.APP_PUESTO || '';
   var clave = 'marc_' + fn + '_' + JSON.stringify(args.slice(1));
   apiPost({ a: 'call', k: k, fn: fn, args: args, t: extra.t, pu: extra.pu })
     .then(function (r) {
       if (API_GUARDAR[fn]) apiLS(clave, r);
+      // Mismo tipo de registro que Telegram: grupos en app.html, peso en peso.html
+      if (fn === 'iniciarFormulario' && r && r.modo === 'PUNTOS') { location.replace('peso.html'); return; }
       if (ok) ok(r);
     }, function (e) {
       if (e.red && API_GUARDAR[fn]) {
@@ -72,9 +75,12 @@ function apiLlamar(fn, args, ok, ko) {
             var ul = apiLS('marlistas_' + k);
             if (ul) { g.listas = ul.listas || g.listas; g.ultimas = ul.ultimas || g.ultimas; }
           }
+          if (fn === 'iniciarFormulario' && g.modo === 'PUNTOS') { location.replace('peso.html'); return; }
+          if (fn === 'pesoIniciar') { var rs = apiLS('marpesoD_' + k); if (rs) g.resumen = rs; }
           if (ok) ok(g); return;
         }
       }
+      if (fn === 'pesoIniciar' && /cambiado el tipo de registro/i.test(e.message || '')) { location.replace('app.html'); return; }
       if (ko) ko(e);
     });
 }
