@@ -636,6 +636,7 @@
 <div id="capaFR"><div id="cajaFR">
   <div class="cab">⭐ ESPECIES FRECUENTES</div>
   <div class="nota">Salen primero en la lista de los jueces, en este orden. Máximo 5.</div>
+  <div class="nota" id="frNota" style="display:none;color:#b26a00;font-weight:bold"></div>
   <div id="frLista"></div>
   <input id="frIn" type="text" placeholder="Añadir especie…" autocomplete="off">
   <div id="frSug"></div>
@@ -647,10 +648,27 @@
 <script>
 (function () {
   var D = { frecuentes: [], especies: [], top: [], manga: 0 }, sel = [];
+  // Sin cobertura: lo último recibido (DK) y el cambio pendiente de enviar (PK). Un cambio nuevo sustituye al pendiente
+  var DK = 'mardir_frecD', PK = 'mardir_frecPend', enviando = false;
+  function ls(k, v) {
+    try {
+      if (v === undefined) { var x = localStorage.getItem(k); return x ? JSON.parse(x) : null; }
+      if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v));
+    } catch (e) {}
+    return v;
+  }
+  (function () { var x = ls(DK); if (x && x.especies) D = x; })();
+  function pend() { var p = ls(PK); return p && p.l ? p.l : null; }
+  function txtLista(l) { return l.length ? l.join(', ') : 'ninguna (orden alfabético)'; }
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function norm(t) { return String(t || '').trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
   function g(id) { return document.getElementById(id); }
-  function sub() { var s = g('frSub'); if (s) s.textContent = D.frecuentes.length ? D.frecuentes.join(', ') : 'Ninguna (orden alfabético)'; }
+  function sub() {
+    var s = g('frSub'); if (!s) return;
+    var p = pend();
+    if (p) { s.innerHTML = '<b style="color:#b26a00">⏳ Pendiente de enviar: ' + esc(txtLista(p)) + '</b>'; return; }
+    s.textContent = D.frecuentes.length ? D.frecuentes.join(', ') : 'Ninguna (orden alfabético)';
+  }
   function pintar() {
     var h = sel.map(function (n, i) {
       return '<div class="fr"><span class="num">' + (i + 1) + '</span><span class="nom">' + esc(n) + '</span>' +
@@ -692,26 +710,64 @@
     });
   }
   g('frIn').oninput = sugerir;
-  function llamar(fn, arg, ok) {
-    g('espera').style.display = 'flex';
-    var run = google.script.run
-      .withSuccessHandler(function (d) { g('espera').style.display = 'none'; D = d || D; sub(); ok && ok(d); })
-      .withFailureHandler(function (e) { g('espera').style.display = 'none'; avisar(e.message || String(e)); });
-    if (arg) run[fn](credencial, arg); else run[fn](credencial);
-  }
+  function recibir(d) { if (d && d.especies) { D = d; ls(DK, { frecuentes: d.frecuentes, especies: d.especies, top: d.top, manga: d.manga }); } }
   function abrir() {
     g('capaFR').style.display = 'block';
     g('frIn').value = ''; g('frSug').style.display = 'none';
-    sel = D.frecuentes.slice(); pintar();
-    llamar('frecDatos', null, function () { sel = D.frecuentes.slice(); pintar(); });
+    sel = (pend() || D.frecuentes).slice(); pintar(); nota();
+    google.script.run
+      .withSuccessHandler(function (d) { recibir(d); if (!pend()) sel = D.frecuentes.slice(); pintar(); nota(); sub(); })
+      .withFailureHandler(function () { nota(true); })
+      .frecDatos(credencial);
+  }
+  function nota(sinRed) {
+    var n = g('frNota'), p = pend();
+    if (!n) return;
+    var t = '';
+    if (sinRed) t = '📵 Sin cobertura: datos de la última vez que hubo conexión.';
+    if (p) t += (t ? '<br>' : '') + '⏳ Hay un cambio pendiente de enviar. Si cambia algo y guarda, sustituye al pendiente.';
+    n.innerHTML = t; n.style.display = t ? 'block' : 'none';
+  }
+  // Envía el cambio pendiente. aviso = true cuando lo pide el director con GUARDAR
+  function enviarPend(aviso) {
+    var p = pend();
+    if (!p || enviando) return;
+    enviando = true;
+    if (aviso) g('espera').style.display = 'flex';
+    google.script.run
+      .withSuccessHandler(function (d) {
+        enviando = false; g('espera').style.display = 'none';
+        var ahora = pend();
+        if (ahora && JSON.stringify(ahora) === JSON.stringify(p)) ls(PK, null);
+        recibir(d); sub();
+        if (aviso) { g('capaFR').style.display = 'none'; avisar(d && d.aviso ? d.aviso : 'Especies frecuentes guardadas.'); }
+        else avisar('✅ Ha vuelto la cobertura: enviadas las especies frecuentes pendientes:\n' + txtLista(p));
+        if (pend()) setTimeout(function () { enviarPend(false); }, 500);
+      })
+      .withFailureHandler(function (e) {
+        enviando = false; g('espera').style.display = 'none';
+        if (e && e.red) {
+          sub();
+          if (aviso) {
+            g('capaFR').style.display = 'none';
+            avisar('📵 Sin cobertura.\n\nGuardado en el móvil, pendiente de enviar:\n' + txtLista(p) +
+              '\n\nSe enviará solo cuando vuelva la cobertura. Puede seguir cambiándolas: se enviará solo el último cambio.');
+          }
+          return;
+        }
+        ls(PK, null); sub();
+        avisar('No se han guardado las especies frecuentes:\n' + ((e && e.message) || e));
+      })
+      .frecGuardar(credencial, p);
   }
   g('frCerrar').onclick = function () { g('capaFR').style.display = 'none'; };
   g('frGuardar').onclick = function () {
-    llamar('frecGuardar', sel.slice(), function (d) {
-      g('capaFR').style.display = 'none';
-      if (d && d.aviso) avisar(d.aviso);
-    });
+    ls(PK, { l: sel.slice(), t: Date.now() });   // sustituye a cualquier cambio anterior que no se enviara
+    enviando = false;
+    enviarPend(true);
   };
+  window.addEventListener('online', function () { enviarPend(false); });
+  setInterval(function () { if (window.credencial !== undefined || typeof credencial !== 'undefined') enviarPend(false); }, 30000);
   var cargado = false;
   // La línea antigua «Especies frecuentes» de OTROS (la de Telegram) no se muestra aquí: se usa la nueva
   function quitarVieja() {
@@ -732,7 +788,7 @@
     sub();
     if (!cargado) {
       cargado = true;
-      google.script.run.withSuccessHandler(function (d) { if (d) { D = d; sub(); } }).withFailureHandler(function () {}).frecDatos(credencial);
+      google.script.run.withSuccessHandler(function (d) { recibir(d); sub(); enviarPend(false); }).withFailureHandler(function () {}).frecDatos(credencial);
     }
   }
   var l = g('lista');
