@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0a3d7a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>MAR COSTA · Menú del director</title>
+<script src="api.js"></script>
+<script>
+  window.APP_K = apiLS('mardir_k');
+  var APP_CRED = { u: 'dir' };
+</script>
+<style>
+  #dirLogin{font-family:Arial,sans-serif;text-align:center;padding:30px 20px}
+  #dirLogin h1{color:#0a3d7a;font-size:22px}
+  #dirLogin input{width:100%;max-width:300px;box-sizing:border-box;padding:16px;font-size:32px;letter-spacing:12px;text-align:center;border:2px solid #bbb;border-radius:12px}
+  #dirLogin button{width:100%;max-width:300px;margin-top:14px;padding:16px;font-size:20px;font-weight:bold;color:#fff;background:#2f6db5;border:0;border-radius:12px}
+  #dirMsg{margin-top:12px;font-weight:bold;color:#d93025;min-height:20px}
+</style>
+</head>
+<body>
+<div id="dirLogin" style="display:none">
+  <img src="icon-192.png" style="width:90px" alt="">
+  <h1>MENÚ DEL DIRECTOR · MAR COSTA</h1>
+  <input id="dirCod" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="····">
+  <br><button id="dirEntrar">Entrar</button>
+  <div id="dirMsg"></div>
+</div>
+<script>
+  if (!window.APP_K) {
+    document.getElementById('dirLogin').style.display = 'block';
+    document.getElementById('dirEntrar').onclick = function () {
+      var k = document.getElementById('dirCod').value.trim(), m = document.getElementById('dirMsg');
+      if (!/^[0-9]{4}$/.test(k)) { m.textContent = 'Escriba las 4 cifras de su código.'; return; }
+      m.style.color = '#2f6db5'; m.textContent = 'Comprobando…';
+      window.APP_K = k;
+      apiPost({ a: 'call', k: k, fn: 'menuWebDatos', args: [{}] }).then(function () {
+        apiLS('mardir_k', k); location.reload();
+      }, function (e) { m.style.color = '#d93025'; m.textContent = e.red ? 'Sin cobertura.' : e.message; window.APP_K = null; });
+    };
+  }
+</script>
+<div id="dirMenu">
+  <style>
+    body{font-family:Arial,sans-serif;margin:0;padding:12px;background:#f4f6f9;color:#111}
+    h2{margin:0;font-size:20px}
+    .sub{color:#555;font-size:15px;margin:4px 0 6px;font-weight:bold}
+    .grupo{margin-top:14px;background:#fff;border-radius:10px;border:2px solid #2f6db5;overflow:hidden}
+    .gt{background:#2f6db5;color:#fff;font-weight:bold;padding:7px 12px;font-size:14px;letter-spacing:.5px}
+    .fila{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 12px;
+          border-bottom:1px solid #e6e6e6;font-size:18px;font-weight:bold;cursor:pointer;text-align:left;
+          color:#111;text-decoration:none;-webkit-tap-highlight-color:transparent}
+    .fila:last-child{border-bottom:0}
+    .fila:active{background:#e3ecf7}
+    .txt{flex:1;min-width:0}
+    .caja{flex:0 0 auto;width:30px;height:30px;border:3px solid #2f6db5;border-radius:6px;box-sizing:border-box;
+          display:flex;align-items:center;justify-content:center;font-size:22px;color:#fff;background:#fff}
+    .caja.on{background:#1e8e3e;border-color:#1e8e3e}
+    .flecha{flex:0 0 auto;width:30px;text-align:center;font-size:24px;color:#2f6db5}
+    #msg{margin-top:10px;font-size:16px;font-weight:bold;min-height:20px}
+    .ok{color:#1e8e3e}.err{color:#d93025}
+    .nota{color:#666;font-size:13px;margin-top:12px}
+    #capa{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);align-items:center;justify-content:center;padding:20px;z-index:9}
+    #caja2{background:#fff;border-radius:12px;padding:18px;max-width:360px;width:100%;font-size:18px;font-weight:bold;white-space:pre-line}
+    #caja2 .bot{display:flex;gap:10px;margin-top:16px}
+    #caja2 button{flex:1;padding:12px;font-size:18px;font-weight:bold;border:0;border-radius:8px;color:#fff}
+    .si{background:#d93025}.no{background:#888}.ac{background:#2f6db5}
+    #espera{display:none;position:fixed;inset:0;background:rgba(255,255,255,.6);align-items:center;justify-content:center;
+            font-size:20px;font-weight:bold;color:#2f6db5;z-index:8}
+  </style>
+
+  <h2>MENÚ DEL DIRECTOR</h2>
+  <div class="sub" id="sub">Cargando…</div>
+  <div id="msg"></div>
+  <div id="lista"></div>
+  <div class="nota">Toque una línea para activarla o desactivarla. Casilla verde = activado.<br>
+    Los mensajes del bot le siguen llegando al chat.</div>
+
+  <div id="capa"><div id="caja2"><div id="pregunta"></div>
+    <div class="bot"><button class="si" id="bSi">Sí</button><button class="no" id="bNo">No</button></div></div></div>
+  <div id="espera">Guardando…</div>
+
+  <script>
+    var credencial = APP_CRED;
+    var ocupado = false;
+    function $(id) { return document.getElementById(id); }
+    function mensaje(t, c) { $('msg').textContent = t; $('msg').className = c || ''; }
+
+    function pintar(d) {
+      $('sub').textContent = d.titulo + (d.manga ? ' · Manga ' + d.manga : '');
+      var h = '';
+      d.grupos.forEach(function (g) {
+        if (!g.filas.length) return;
+        h += '<div class="grupo"><div class="gt">' + g.tit + '</div>';
+        g.filas.forEach(function (f) {
+          var dato = ' data-k="' + f.k + '" data-conf="' + (f.conf || '').replace(/"/g, '&quot;') +
+                     '" data-aviso="' + (f.aviso || '').replace(/"/g, '&quot;') +
+                     '" data-preg="' + (f.preg || '').replace(/"/g, '&quot;') + '"';
+          if (f.tipo === 'enlace' && f.url) {
+            h += '<a class="fila" href="' + f.url + '" target="_top"><span class="txt">' + f.t + '</span><span class="flecha">›</span></a>';
+          } else if (f.tipo === 'enlace' || f.tipo === 'accion') {
+            h += '<div class="fila"' + dato + ' data-tipo="' + f.tipo + '"><span class="txt">' + f.t + '</span><span class="flecha">›</span></div>';
+          } else {
+            h += '<div class="fila"' + dato + '><span class="txt">' + f.t + '</span><span class="caja' + (f.on ? ' on' : '') + '">' + (f.on ? '✓' : '') + '</span></div>';
+          }
+        });
+        h += '</div>';
+      });
+      $('lista').innerHTML = h;
+      Array.prototype.forEach.call(document.querySelectorAll('.fila[data-k]'), function (el) {
+        el.onclick = function () { tocar(el); };
+      });
+    }
+
+    function tocar(el) {
+      if (ocupado) return;
+      var tipo = el.getAttribute('data-tipo');
+      var aviso = el.getAttribute('data-aviso');
+      if (tipo === 'enlace' || aviso) { avisar(aviso); return; }
+      var conf = el.getAttribute('data-conf');
+      var k = el.getAttribute('data-k');
+      var preg = el.getAttribute('data-preg');
+      // Pregunta con dos respuestas (por ejemplo, ¿hay pieza mayor?): Sí envía k_SI y No envía k_NO
+      if (preg) {
+        var dos = function () { preguntar(preg, function () { enviar(k + '_SI'); }, function () { enviar(k + '_NO'); }); };
+        if (conf) preguntar(conf, dos); else dos();
+        return;
+      }
+      if (conf) preguntar(conf, function () { enviar(k); });
+      else enviar(k);
+    }
+
+    function preguntar(t, si, no) {
+      $('pregunta').textContent = t;
+      $('bSi').textContent = 'Sí'; $('bSi').className = no ? 'ac' : 'si';
+      $('bNo').style.display = '';
+      $('capa').style.display = 'flex';
+      $('bSi').onclick = function () { $('capa').style.display = 'none'; si(); };
+      $('bNo').onclick = function () { $('capa').style.display = 'none'; if (no) no(); };
+    }
+
+    // Aviso en una ventanita con el botón Aceptar
+    function avisar(t) {
+      $('pregunta').textContent = t;
+      $('bSi').textContent = 'Aceptar'; $('bSi').className = 'ac';
+      $('bNo').style.display = 'none';
+      $('capa').style.display = 'flex';
+      $('bSi').onclick = function () { $('capa').style.display = 'none'; };
+    }
+
+    function enviar(k) {
+      ocupado = true;
+      mensaje('');
+      $('espera').style.display = 'flex';
+      google.script.run
+        .withSuccessHandler(function (d) { ocupado = false; $('espera').style.display = 'none'; pintar(d); if (d.aviso) avisar(d.aviso); })
+        .withFailureHandler(function (e) { ocupado = false; $('espera').style.display = 'none'; avisar(e.message || String(e)); })
+        .menuWebPulsar(credencial, k);
+    }
+
+    google.script.run
+      .withSuccessHandler(pintar)
+      .withFailureHandler(function (e) { $('sub').textContent = ''; mensaje(e.message || String(e), 'err'); })
+      .menuWebDatos(credencial);
+  </script>
+
+<!-- ===================== OTROS: CORREGIR CAPTURAS SE ABRE DESDE EL MENÚ (grupos o peso según el campeonato) ===================== -->
+<script>
+  (function () {
+    var URL_COR = '';
+    function cambiar() {
+      if (!URL_COR) return;
+      var el = document.querySelector('.fila[data-k="ED"]');
+      if (!el) return;
+      el.insertAdjacentHTML('beforebegin',
+        '<a class="fila" href="' + URL_COR + '" target="_top"><span class="txt">Corregir capturas</span><span class="flecha">›</span></a>');
+      el.parentNode.removeChild(el);
+    }
+    new MutationObserver(cambiar).observe(document.getElementById('lista'), { childList: true });
+    google.script.run.withSuccessHandler(function (r) {
+      URL_COR = String(r.g).replace('&r=g', '');   // sin r: el bot elige la tabla según CONFIG B21
+      cambiar();
+    }).enlacesCorregir(credencial);
+  })();
+</script>
+
+<!-- ===================== OTROS: DEPORTISTAS DESCALIFICADOS (DC), SE ABRE DESDE EL MENÚ ===================== -->
+<script>
+  (function () {
+    var URL_DC = '';
+    function poner() {
+      if (!URL_DC || document.getElementById('filaDC')) return;
+      // Detrás de "Corregir capturas"
+      var filas = document.querySelectorAll('#lista .fila');
+      var cor = null;
+      Array.prototype.forEach.call(filas, function (f) { if (/Corregir capturas/i.test(f.textContent)) cor = f; });
+      if (!cor) return;
+      cor.insertAdjacentHTML('afterend',
+        '<a class="fila" id="filaDC" href="' + URL_DC + '" target="_top"><span class="txt">Deportistas descalificados</span><span class="flecha">›</span></a>');
+    }
+    new MutationObserver(poner).observe(document.getElementById('lista'), { childList: true, subtree: true });
+    google.script.run.withSuccessHandler(function (u) { URL_DC = u; poner(); }).enlaceDC(credencial);
+  })();
+</script>
+
+<!-- ===================== OTROS: NUEVO CAMPEONATO SE ABRE DESDE EL MENÚ (pantalla NuevoCto) ===================== -->
+<script>
+  (function () {
+    var URL_NC = '';
+    function cambiar() {
+      if (!URL_NC) return;
+      var el = document.querySelector('.fila[data-k="NC"]');
+      if (!el) return;
+      el.insertAdjacentHTML('beforebegin',
+        '<a class="fila" href="' + URL_NC + '" target="_top"><span class="txt">Nuevo campeonato</span><span class="flecha">›</span></a>');
+      el.parentNode.removeChild(el);
+    }
+    new MutationObserver(cambiar).observe(document.getElementById('lista'), { childList: true, subtree: true });
+    google.script.run.withSuccessHandler(function (u) { URL_NC = u; cambiar(); }).enlaceNC(credencial);
+  })();
+</script>
+
+<!-- ===================== CLASIFICACIÓN: VER DEPORTISTAS GHOST EN LA WEB ===================== -->
+<script>
+  (function () {
+    var GHOST = null;   // true / false cuando se sepa
+    function pintarCasilla() {
+      var f = document.getElementById('filaGhost');
+      if (!f) return;
+      var c = f.querySelector('.caja');
+      c.className = 'caja' + (GHOST ? ' on' : '');
+      c.textContent = GHOST ? '✓' : '';
+    }
+    function poner() {
+      if (GHOST === null || document.getElementById('filaGhost')) return;
+      var ref = null;
+      Array.prototype.forEach.call(document.querySelectorAll('#lista .fila'), function (f) {
+        if (/Detalle en la web/i.test(f.textContent)) ref = f;
+      });
+      if (!ref) return;
+      ref.insertAdjacentHTML('afterend',
+        '<div class="fila" id="filaGhost"><span class="txt">Ver deportistas GHOST</span><span class="caja"></span></div>');
+      pintarCasilla();
+      document.getElementById('filaGhost').onclick = function () {
+        if (ocupado) return;
+        ocupado = true;
+        document.getElementById('espera').style.display = 'flex';
+        google.script.run
+          .withSuccessHandler(function (v) { ocupado = false; document.getElementById('espera').style.display = 'none'; GHOST = v; pintarCasilla(); })
+          .withFailureHandler(function (e) { ocupado = false; document.getElementById('espera').style.display = 'none'; avisar(e.message || String(e)); })
+          .ghostCambiar(credencial);
+      };
+    }
+    new MutationObserver(poner).observe(document.getElementById('lista'), { childList: true, subtree: true });
+    google.script.run.withSuccessHandler(function (v) { GHOST = v; poner(); }).ghostEstado(credencial);
+  })();
+</script>
+
+<!-- ===================== SORTEOS: ENVIAR EL SORTEO A LOS PESCADORES (SIN PUBLICARLO EN LA WEB) ===================== -->
+<script>
+  (function () {
+    function poner() {
+      // Una línea por cada "Sorteo Mx publicado"
+      var filas = document.querySelectorAll('#lista .fila[data-k^="S"]');
+      var ultima = null, mangas = [];
+      Array.prototype.forEach.call(filas, function (f) {
+        var k = f.getAttribute('data-k');
+        if (/^S[123]$/.test(k)) { ultima = f; mangas.push(Number(k.slice(1))); }
+      });
+      if (!ultima || document.getElementById('envSorteo1')) return;
+      var h = '';
+      mangas.forEach(function (m) {
+        h += '<div class="fila" id="envSorteo' + m + '" data-m="' + m + '"><span class="txt">Enviar sorteo M' + m +
+             ' a los pescadores</span><span class="flecha">›</span></div>';
+      });
+      ultima.insertAdjacentHTML('afterend', h);
+      mangas.forEach(function (m) {
+        document.getElementById('envSorteo' + m).onclick = function () {
+          if (ocupado) return;
+          preguntar('¿Enviar el sorteo de la MANGA ' + m + ' a los pescadores dados de alta?\n\nCada uno recibirá solo su sector. En la web no se publica.', function () {
+            ocupado = true;
+            document.getElementById('espera').style.display = 'flex';
+            google.script.run
+              .withSuccessHandler(function (t) { ocupado = false; document.getElementById('espera').style.display = 'none'; avisar(t); })
+              .withFailureHandler(function (e) { ocupado = false; document.getElementById('espera').style.display = 'none'; avisar(e.message || String(e)); })
+              .enviarSorteoPes(credencial, m);
+          });
+        };
+      });
+    }
+    new MutationObserver(poner).observe(document.getElementById('lista'), { childList: true, subtree: true });
+    poner();
+  })();
+</script>
+
+<style>
+  #capaPes{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10;padding:14px;box-sizing:border-box}
+  #cajaPes{background:#fff;border-radius:12px;max-width:520px;margin:0 auto;height:100%;display:flex;flex-direction:column;overflow:hidden}
+  #cajaPes .cab{background:#2f6db5;color:#fff;font-weight:bold;padding:10px 12px;font-size:16px}
+  #cajaPes .res{padding:8px 12px;font-size:14px;font-weight:bold;color:#333;border-bottom:1px solid #ddd}
+  #listaPes{flex:1;overflow:auto}
+  .pf{display:flex;gap:10px;padding:9px 12px;border-bottom:1px solid #eee;align-items:center}
+  .pd{flex:0 0 42px;font-size:18px;font-weight:bold;color:#2f6db5;text-align:center}
+  .pn{flex:1;min-width:0}
+  .pn b{display:block;font-size:15px}
+  .pn span{font-size:13px;color:#666}
+  .pe{font-size:12px;font-weight:bold;color:#d93025}
+  #cerrarPes{margin:10px 12px;padding:12px;font-size:17px;font-weight:bold;border:0;border-radius:8px;background:#2f6db5;color:#fff}
+</style>
+<div id="capaPes"><div id="cajaPes">
+  <div class="cab">PESCADORES EN TELEGRAM</div>
+  <div class="res" id="resPes">Cargando…</div>
+  <div id="listaPes"></div>
+  <button id="cerrarPes" type="button">Cerrar</button>
+</div></div>
+<script>
+(function () {
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function abrir() {
+    document.getElementById('capaPes').style.display = 'block';
+    document.getElementById('resPes').textContent = 'Cargando…';
+    document.getElementById('listaPes').innerHTML = '';
+    google.script.run
+      .withSuccessHandler(function (r) {
+        document.getElementById('resPes').textContent = 'Dados de alta: ' + r.lista.length + ' de ' + r.total + ' deportistas';
+        if (!r.lista.length) { document.getElementById('listaPes').innerHTML = '<div class="pf">Todavía no se ha dado de alta ningún pescador.</div>'; return; }
+        document.getElementById('listaPes').innerHTML = r.lista.map(function (p) {
+          return '<div class="pf"><div class="pd">' + esc(p.dorsal) + '</div><div class="pn"><b>' + esc(p.nombre) + '</b><span>' + esc(p.club) + '</span>' +
+                 (p.estado ? '<div class="pe">' + esc(p.estado) + '</div>' : '') + '</div></div>';
+        }).join('');
+      })
+      .withFailureHandler(function (e) { document.getElementById('resPes').textContent = e.message || String(e); })
+      .pescadoresTelegram(credencial);
+  }
+  document.getElementById('cerrarPes').onclick = function () { document.getElementById('capaPes').style.display = 'none'; };
+  function poner() {
+    var lista = document.getElementById('lista');
+    if (!lista || !lista.children.length || document.getElementById('grupoPes')) return;
+    var g = document.createElement('div');
+    g.className = 'grupo'; g.id = 'grupoPes';
+    g.innerHTML = '<div class="gt">PESCADORES</div><div class="fila"><span class="txt">Pescadores dados de alta en Telegram</span><span class="flecha">›</span></div>';
+    g.querySelector('.fila').onclick = abrir;
+    lista.appendChild(g);
+  }
+  var l = document.getElementById('lista');
+  if (l && window.MutationObserver) new MutationObserver(poner).observe(l, { childList: true });
+  poner();
+})();
+</script>
+
+<script>
+// ===== GHOST en la web: NO / PARCIAL / SI (cada pulsación cambia) =====
+(function () {
+  var MODO = null, OCUP = false;
+  function pintarFila(f) {
+    var t = f.querySelector('.txt'), c = f.querySelector('.caja');
+    var txt = 'Ver deportistas GHOST: ' + (MODO || '…');
+    if (t && t.textContent !== txt) t.textContent = txt;
+    if (c) {
+      var on = MODO === 'SI' || MODO === 'PARCIAL', v = on ? '✓' : '';
+      if (c.classList.contains('on') !== on) c.classList.toggle('on', on);
+      if (c.textContent !== v) c.textContent = v;
+    }
+  }
+  function llamar(cambiar, fila) {
+    if (OCUP) return; OCUP = true;
+    google.script.run
+      .withSuccessHandler(function (m) { OCUP = false; MODO = m; parchear(); })
+      .withFailureHandler(function (e) { OCUP = false; alert(e.message || String(e)); })
+      .ghostModo(credencial, cambiar);
+  }
+  function parchear() {
+    Array.prototype.forEach.call(document.querySelectorAll('#lista .fila'), function (f) {
+      var t = f.querySelector('.txt');
+      if (!t || t.textContent.toUpperCase().indexOf('GHOST') < 0) return;
+      if (!f.getAttribute('data-gx')) {
+        var n = f.cloneNode(true);                 // sin el comportamiento anterior
+        n.setAttribute('data-gx', '1');
+        n.removeAttribute('data-k');
+        n.onclick = function () { llamar(true, n); };
+        f.parentNode.replaceChild(n, f);
+        f = n;
+      }
+      pintarFila(f);
+    });
+  }
+  var l = document.getElementById('lista');
+  if (l && window.MutationObserver) new MutationObserver(function () { parchear(); }).observe(l, { childList: true, subtree: true });
+  llamar(false);
+})();
+</script>
+
+<style>
+  #capaProg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10;padding:14px;box-sizing:border-box;overflow:auto}
+  #cajaProg{background:#fff;border-radius:12px;max-width:520px;margin:0 auto;overflow:hidden}
+  #cajaProg .cab{background:#2f6db5;color:#fff;font-weight:bold;padding:10px 12px;font-size:16px}
+  #cajaProg .sec{padding:10px 12px 4px;font-size:14px;font-weight:bold;color:#2f6db5}
+  #prEst{margin:10px 12px 0;padding:10px;border-radius:8px;font-size:15px;font-weight:bold;background:#eef3fb;color:#1f3f8f}
+  .prOp{display:flex;gap:8px;padding:0 12px}
+  .prOp button{flex:1;padding:11px 6px;font-size:16px;font-weight:bold;border:2px solid #2f6db5;background:#fff;color:#2f6db5;border-radius:8px}
+  .prOp button.on{background:#2f6db5;color:#fff}
+  .prIn{display:flex;gap:8px;padding:0 12px}
+  .prIn input{flex:1;min-width:0;padding:10px;font-size:17px;border:2px solid #bbb;border-radius:8px;font-family:Arial,sans-serif}
+  #prRes{padding:8px 12px;font-size:15px;font-weight:bold;min-height:18px;white-space:pre-line}
+  .prBot{display:flex;gap:8px;padding:6px 12px 14px;flex-wrap:wrap}
+  .prBot button{flex:1;padding:12px;font-size:16px;font-weight:bold;border:0;border-radius:8px;color:#fff}
+</style>
+<div id="capaProg"><div id="cajaProg">
+  <div class="cab">PROGRAMAR ENVÍO DEL SORTEO</div>
+  <div id="prEst">Cargando…</div>
+  <div class="sec">1. MANGAS QUE SE ENVÍAN</div>
+  <div class="prOp" id="prMg"></div>
+  <div class="sec">2. DÍA Y HORA (hora de España)</div>
+  <div class="prIn"><input id="prF" placeholder="dd/mm/aaaa" inputmode="numeric"><input id="prH" placeholder="hh:mm" inputmode="numeric"></div>
+  <div id="prRes"></div>
+  <div class="prBot">
+    <button type="button" id="prOk" style="background:#1e8e3e">PROGRAMAR</button>
+    <button type="button" id="prCa" style="background:#d93025">CANCELAR PROGRAMACIÓN</button>
+    <button type="button" id="prCe" style="background:#888">Cerrar</button>
+  </div>
+</div></div>
+<script>
+(function () {
+  function $p(id) { return document.getElementById(id); }
+  var SEL = {};
+  function res(t, c) { $p('prRes').textContent = t; $p('prRes').style.color = c || '#1f3f8f'; }
+  function pintarEstado(r) {
+    $p('prEst').textContent = r.prog ? 'Programado: ' + r.prog.mangas.map(function (m) { return 'M' + m; }).join(' y ') + ' · ' + r.prog.txt
+                                     : 'No hay ningún envío programado.';
+    var box = $p('prMg'); box.innerHTML = '';
+    for (var m = 1; m <= r.n; m++) (function (m) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = 'M' + m;
+      if (SEL[m]) b.className = 'on';
+      b.onclick = function () { SEL[m] = !SEL[m]; b.classList.toggle('on', !!SEL[m]); };
+      box.appendChild(b);
+    })(m);
+    var f = $p('prFila'); if (f) f.querySelector('.txt').textContent = r.prog ? 'Envío del sorteo: ' + r.prog.txt : 'Programar envío del sorteo';
+  }
+  function cargar(abrir) {
+    google.script.run.withSuccessHandler(function (r) {
+      if (abrir) { SEL = {}; if (r.prog) r.prog.mangas.forEach(function (m) { SEL[m] = true; }); else SEL[1] = true;
+                   $p('prF').value = r.prog ? r.prog.txt.split(' ')[0] : ''; $p('prH').value = r.prog ? r.prog.txt.split(' ')[1] : ''; }
+      pintarEstado(r);
+    }).withFailureHandler(function (e) { res(e.message || String(e), '#d93025'); }).sorteoProgEstado(credencial);
+  }
+  function abrir() { res(''); $p('capaProg').style.display = 'block'; cargar(true); }
+  $p('prCe').onclick = function () { $p('capaProg').style.display = 'none'; };
+  $p('prOk').onclick = function () {
+    var ms = Object.keys(SEL).filter(function (k) { return SEL[k]; }).map(Number);
+    res('Guardando…');
+    google.script.run.withSuccessHandler(function (t) { res(t, '#1e8e3e'); cargar(false); })
+      .withFailureHandler(function (e) { res(e.message || String(e), '#d93025'); })
+      .sorteoProgramar(credencial, ms, $p('prF').value, $p('prH').value);
+  };
+  $p('prCa').onclick = function () {
+    res('Cancelando…');
+    google.script.run.withSuccessHandler(function (t) { res(t, '#d93025'); cargar(false); })
+      .withFailureHandler(function (e) { res(e.message || String(e), '#d93025'); })
+      .sorteoProgCancelar(credencial);
+  };
+  function poner() {
+    var lista = $p('lista');
+    if (!lista || !lista.children.length || $p('grupoProg')) return;
+    var g = document.createElement('div'); g.className = 'grupo'; g.id = 'grupoProg';
+    g.innerHTML = '<div class="gt">SORTEO PROGRAMADO</div><div class="fila" id="prFila"><span class="txt">Programar envío del sorteo</span><span class="flecha">›</span></div>';
+    g.querySelector('.fila').onclick = abrir;
+    lista.appendChild(g);
+    cargar(false);
+  }
+  var l = $p('lista');
+  if (l && window.MutationObserver) new MutationObserver(poner).observe(l, { childList: true });
+  poner();
+})();
+</script>
+
+<script>
+// ===== Programar sorteo: escribir solo números (pone / y : automáticamente) =====
+(function () {
+  function formato(el, partes, sep) {
+    el.addEventListener('input', function () {
+      var d = el.value.replace(/\D/g, ''), out = '', i = 0;
+      partes.forEach(function (n, k) {
+        if (i < d.length) { if (k) out += sep; out += d.substr(i, n); i += n; }
+      });
+      el.value = out;
+    });
+  }
+  var f = document.getElementById('prF'), h = document.getElementById('prH');
+  if (f) { f.setAttribute('maxlength', '10'); f.setAttribute('placeholder', 'Ej. 21112026'); formato(f, [2, 2, 4], '/'); }
+  if (h) { h.setAttribute('maxlength', '5'); h.setAttribute('placeholder', 'Ej. 1230'); formato(h, [2, 2], ':'); }
+})();
+</script>
+
+<script>
+// ===== Cambiar el tipo de registro con el campeonato ya configurado: DOBLE confirmación =====
+(function () {
+  if (window._regDoble) return;
+  window._regDoble = true;
+  var tocarBase = tocar;
+  tocar = function (el) {
+    var k = el.getAttribute('data-k');
+    if ((k === 'REGG' || k === 'REGP') && !ocupado) {
+      var yaHay = document.querySelector('.fila[data-k="REGG"] .caja.on, .fila[data-k="REGP"] .caja.on');
+      if (yaHay && !el.querySelector('.caja.on')) {
+        var tipo = k === 'REGG' ? 'GRUPOS' : 'PESO';
+        preguntar('⚠️ ¿Seguro que quiere CAMBIAR el tipo de registro?\n\nEl campeonato ya está configurado.', function () {
+          setTimeout(function () {
+            preguntar('⚠️ Confirme otra vez:\n\n¿Cambiar a REGISTRO POR ' + tipo + '?', function () {
+              setTimeout(function () { tocarBase(el); }, 50);
+            });
+          }, 50);
+        });
+        return;
+      }
+    }
+    return tocarBase(el);
+  };
+})();
+</script>
+
+<!-- ===================== MENÚ EN GITHUB: JUECES APP · MANGA ===================== -->
+<style>
+  #capaJA{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10;padding:14px;box-sizing:border-box;overflow:auto}
+  #cajaJA{background:#fff;border-radius:12px;max-width:520px;margin:0 auto;overflow:hidden}
+  #cajaJA .cab{background:#0e8fb5;color:#fff;font-weight:bold;padding:10px 12px;font-size:16px}
+  .ja{border-bottom:1px solid #e6e6e6;padding:10px 12px}
+  .ja .n{font-size:17px;font-weight:bold}
+  .ja .s{font-size:14px;color:#4a5f7a;margin-top:3px}
+  .ja .s .p{color:#d93025;font-weight:bold}
+  .ja .b{display:flex;gap:8px;margin-top:8px}
+  .ja .b button{flex:1;padding:10px 4px;font-size:15px;font-weight:bold;border-radius:8px}
+  .ja .vol{background:#fff;color:#2f6db5;border:2px solid #2f6db5}
+  .ja .vol:disabled{opacity:.35}
+  .ja .per{background:#e8a20a;color:#111;border:0}
+  #cerrarJA{display:block;width:calc(100% - 24px);margin:10px 12px;padding:12px;font-size:17px;font-weight:bold;border:0;border-radius:8px;background:#2f6db5;color:#fff}
+  #dirSalir{display:inline-block;margin-top:14px;color:#666;font-size:13px}
+</style>
+<div id="capaJA"><div id="cajaJA">
+  <div class="cab">📱 JUECES DE LA APP</div>
+  <div id="listaJA"><div class="ja">Cargando…</div></div>
+  <button id="cerrarJA" type="button">Cerrar</button>
+</div></div>
+<a href="#" id="dirSalir">Salir del menú (cambiar código)</a>
+<script>
+(function () {
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function pintarJA(l) {
+    var box = document.getElementById('listaJA');
+    if (!l || !l.length) { box.innerHTML = '<div class="ja">No hay jueces habilitados.</div>'; return; }
+    box.innerHTML = l.map(function (j) {
+      return '<div class="ja"><div class="n">' + esc(j.nombre) + ' · código ' + esc(j.codigo) + '</div>' +
+        '<div class="s">' + (j.manga ? 'Manga en la app: <b>' + j.manga + '</b>' : 'No ha entrado en la app') +
+        (j.ultima ? ' · última captura ' + esc(j.ultima) : '') +
+        (j.perm ? ' · <span class="p">🔐 permiso hasta ' + esc(j.perm) + '</span>' : '') + '</div>' +
+        '<div class="b"><button class="vol" data-id="' + esc(j.id) + '" data-m="' + j.manga + '" data-n="' + esc(j.nombre) + '"' + (j.manga > 1 ? '' : ' disabled') + '>⬅ Dejar volver' +
+        (j.manga > 1 ? ' a manga ' + (j.manga - 1) : '') + '</button>' +
+        '<button class="per" data-id="' + esc(j.id) + '" data-n="' + esc(j.nombre) + '">🔐 ' + (j.perm ? 'Ampliar' : 'Permiso') + ' 10 min</button></div></div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.vol'), function (b) {
+      b.onclick = function () {
+        var id = b.getAttribute('data-id'), m = Number(b.getAttribute('data-m')), n = b.getAttribute('data-n');
+        preguntar('¿Dejar que ' + n + ' vuelva a la MANGA ' + (m - 1) + '?', function () {
+          setTimeout(function () {
+            preguntar('Confirme otra vez:\n\n¿' + n + ' vuelve a la MANGA ' + (m - 1) + '?', function () { llamarJA('appDejarVolver', id); });
+          }, 50);
+        });
+      };
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.per'), function (b) {
+      b.onclick = function () {
+        var id = b.getAttribute('data-id'), n = b.getAttribute('data-n');
+        preguntar('¿Dar permiso a ' + n + ' durante 10 minutos para registrar o corregir con el bot cerrado?', function () { llamarJA('appPermiso', id); });
+      };
+    });
+  }
+  function llamarJA(fn, id) {
+    document.getElementById('espera').style.display = 'flex';
+    var run = google.script.run
+      .withSuccessHandler(function (l) { document.getElementById('espera').style.display = 'none'; pintarJA(l); })
+      .withFailureHandler(function (e) { document.getElementById('espera').style.display = 'none'; avisar(e.message || String(e)); });
+    if (id) run[fn](credencial, id); else run[fn](credencial);
+  }
+  function abrir() {
+    document.getElementById('capaJA').style.display = 'block';
+    document.getElementById('listaJA').innerHTML = '<div class="ja">Cargando…</div>';
+    llamarJA('appJuecesDatos');
+  }
+  document.getElementById('cerrarJA').onclick = function () { document.getElementById('capaJA').style.display = 'none'; };
+  function poner() {
+    var lista = document.getElementById('lista');
+    if (!lista || !lista.children.length || document.getElementById('grupoJA')) return;
+    var g = document.createElement('div');
+    g.className = 'grupo'; g.id = 'grupoJA';
+    g.innerHTML = '<div class="gt" style="background:#0e8fb5">APP DE CAPTURAS</div><div class="fila"><span class="txt">📱 JUECES APP · MANGA</span><span class="flecha">›</span></div>';
+    g.querySelector('.fila').onclick = abrir;
+    // Justo después del primer grupo (automatización / bot)
+    var segundo = lista.children[1];
+    if (segundo) lista.insertBefore(g, segundo); else lista.appendChild(g);
+  }
+  var l = document.getElementById('lista');
+  if (l && window.MutationObserver) new MutationObserver(poner).observe(l, { childList: true });
+  poner();
+  document.getElementById('dirSalir').onclick = function (ev) {
+    ev.preventDefault();
+    try { localStorage.removeItem('mardir_k'); } catch (e) {}
+    location.reload();
+  };
+})();
+</script>
+</div>
+<script>if (!window.APP_K) document.getElementById('dirMenu').style.display = 'none';</script>
+</body>
+</html>

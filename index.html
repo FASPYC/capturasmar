@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0a3d7a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>MAR COSTA · Capturas</title>
+<style>
+  body{font-family:Arial,sans-serif;margin:0;padding:20px;background:#f4f6f9;color:#111;text-align:center}
+  .logo{width:110px;height:110px;margin:16px auto 8px;display:block}
+  h1{font-size:24px;margin:8px 0 18px;color:#0a3d7a}
+  label{display:block;font-weight:bold;font-size:19px;margin-bottom:8px}
+  input{width:100%;max-width:320px;box-sizing:border-box;padding:16px;font-size:34px;letter-spacing:12px;text-align:center;border:2px solid #bbb;border-radius:12px}
+  button{width:100%;max-width:320px;margin-top:14px;padding:18px;font-size:21px;font-weight:bold;color:#fff;background:#2f6db5;border:0;border-radius:12px}
+  button:disabled{opacity:.6}
+  #msg{margin-top:14px;font-size:17px;font-weight:bold;min-height:22px}
+  .err{color:#d93025}.ok{color:#1e8e3e}
+  .nota{font-size:14px;color:#555;margin-top:14px;line-height:1.5}
+  #instalar{display:none;margin:18px auto 0;max-width:340px;text-align:left;background:#fff4e5;border:2px solid #e8710a;border-radius:12px;padding:12px;font-size:15px;line-height:1.5}
+  #instalar b{color:#b45309}
+</style>
+</head>
+<body>
+  <img class="logo" src="icon-192.png" alt="">
+  <h1>MAR COSTA · CAPTURAS</h1>
+  <div id="entrada">
+    <label for="cod">Código del juez</label>
+    <input id="cod" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+    <br><button id="bEntrar">Entrar</button>
+    <div id="msg"></div>
+    <div class="nota">El código se lo envía el director de la competición.<br>
+      Funciona sin cobertura: las capturas se guardan en el móvil y se envían solas.</div>
+  </div>
+  <div id="instalar">
+    <b>📲 Antes de ir a la playa, ponga la app en la pantalla de inicio</b> (así abre aunque no haya cobertura):<br><br>
+    <b>Android (Chrome):</b> menú ⋮ → «Añadir a pantalla de inicio» o «Instalar aplicación».<br>
+    <b>iPhone (Safari):</b> botón Compartir (cuadrado con flecha) → «Añadir a pantalla de inicio».<br><br>
+    Hágalo una vez y con cobertura.
+    <button id="bSeguir">Entendido, entrar</button>
+  </div>
+<script src="api.js"></script>
+<script>
+  (function () {
+    var yaK = apiLS('marapp_k');
+    if (yaK) { location.replace('app.html'); return; }
+    var cod = document.getElementById('cod'), b = document.getElementById('bEntrar'), m = document.getElementById('msg');
+    function msg(t, c) { m.textContent = t; m.className = c || ''; }
+    function entrar() {
+      var k = cod.value.trim();
+      if (!/^[0-9]{4}$/.test(k)) { msg('Escriba las 4 cifras de su código.', 'err'); return; }
+      b.disabled = true; msg('Comprobando…');
+      apiPost({ a: 'entrar', k: k }).then(function (r) {
+        apiLS('marapp_k', k);
+        apiLS('marapp_cfg', r);
+        msg('✅ Bienvenido, ' + r.juez, 'ok');
+        var instalada = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+        if (instalada) { location.replace('app.html'); return; }
+        document.getElementById('entrada').style.display = 'none';
+        document.getElementById('instalar').style.display = 'block';
+      }, function (e) {
+        b.disabled = false;
+        msg(e.red ? 'Sin cobertura. Para entrar la primera vez necesita conexión.' : e.message, 'err');
+      });
+    }
+    b.onclick = entrar;
+    cod.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') entrar(); });
+    document.getElementById('bSeguir').onclick = function () { location.replace('app.html'); };
+  })();
+</script>
+</body>
+</html>
