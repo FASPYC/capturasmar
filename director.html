@@ -267,7 +267,7 @@
       var ultima = null, mangas = [];
       Array.prototype.forEach.call(filas, function (f) {
         var k = f.getAttribute('data-k');
-        if (/^S[123]$/.test(k)) { ultima = f; mangas.push(Number(k.slice(1))); }
+        if (/^S[1-4]$/.test(k)) { ultima = f; mangas.push(Number(k.slice(1))); }
       });
       if (!ultima || document.getElementById('envSorteo1')) return;
       var h = '';
