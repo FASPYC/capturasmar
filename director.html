@@ -161,7 +161,7 @@
     }
 
     google.script.run
-      .withSuccessHandler(pintar)
+      .withSuccessHandler(function (d) { pintar(d); })
       .withFailureHandler(function (e) { $('sub').textContent = ''; mensaje(e.message || String(e), 'err'); })
       .menuWebDatos(credencial);
   </script>
@@ -596,7 +596,7 @@
     g.innerHTML = '<div class="gt" style="background:#0e8fb5">APP DE CAPTURAS</div><div class="fila"><span class="txt">📱 JUECES APP · MANGA</span><span class="flecha">›</span></div>';
     g.querySelector('.fila').onclick = abrir;
     // Justo después del primer grupo (automatización / bot)
-    var segundo = lista.children[1];
+    var segundo = lista.children[lista.children[0].id === 'grupoCW' ? 2 : 1];
     if (segundo) lista.insertBefore(g, segundo); else lista.appendChild(g);
   }
   var l = document.getElementById('lista');
@@ -800,3 +800,70 @@
 <script>if (!window.APP_K) document.getElementById('dirMenu').style.display = 'none';</script>
 </body>
 </html>
+
+<!-- ===================== EN LA WEB SE VE: qué campeonato enseña la web (igual en todos los programas) ===================== -->
+<style>
+  #grupoCW .cwD{padding:13px 12px}
+  #grupoCW .cwE{display:inline-block;font-size:13px;font-weight:bold;border-radius:12px;padding:4px 11px;margin-bottom:8px;background:#43923f;color:#fff}
+  #grupoCW .cwE.g{background:#f0dcc0;color:#7a4300}
+  #grupoCW .cwN{font-size:18px;font-weight:bold;line-height:1.25}
+  .cwB{display:block;width:100%;box-sizing:border-box;border:0;background:#2f6db5;color:#fff;border-radius:10px;text-align:center;font:bold 17px Arial,sans-serif;padding:13px;margin-top:12px;cursor:pointer}
+  #capaCW{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10;align-items:flex-end}
+  #cajaCW{background:#fff;width:100%;border-radius:16px 16px 0 0;padding:16px 14px 26px;box-sizing:border-box;max-height:85vh;overflow:auto}
+  #cajaCW h3{margin:0 0 12px;font-size:18px}
+  #cajaCW .cwO{border:2px solid #b9c4d6;background:#fff;border-radius:12px;padding:12px;margin-bottom:9px;font-size:16.5px;font-weight:bold;line-height:1.25;cursor:pointer}
+  #cajaCW .cwO.nue{border-color:#43923f;background:#eaf5e9}
+  #cajaCW .cwO.on{border-color:#2f6db5;background:#e8eef8}
+  #cajaCW .cwO.nue.on{border-color:#43923f}
+  #cajaCW .cwO small{display:block;font-weight:normal;font-size:13.5px;color:#555;margin-top:3px}
+  #cajaCW .cwT{font-size:14px;font-weight:bold;color:#666;margin:14px 0 8px}
+</style>
+<div id="capaCW"><div id="cajaCW"></div></div>
+<script>
+(function () {
+  var S = null, L = [], turno = 0, base = pintar;
+  function g(id) { return document.getElementById(id); }
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function cerrar() { turno++; g('capaCW').style.display = 'none'; }
+  function cuadro() {
+    var v = g('grupoCW'), d = document.createElement('div');
+    if (v) v.parentNode.removeChild(v);
+    d.className = 'grupo'; d.id = 'grupoCW';
+    d.innerHTML = '<div class="gt">EN LA WEB SE VE</div><div class="cwD"><span class="cwE' + (S.guardado ? ' g">GUARDADO' : '">EN DIRECTO') + '</span><div class="cwN">' +
+      esc(S.guardado ? S.nombre : (S.hoja || 'El campeonato de la hoja')) + '</div><button type="button" class="cwB">CAMBIAR</button></div>';
+    d.querySelector('.cwB').onclick = abrir;
+    g('lista').insertBefore(d, g('lista').firstChild);
+  }
+  function op(i, titulo, pie, on) {
+    return '<div class="cwO' + (i < 0 ? ' nue' : '') + (on ? ' on' : '') + '" data-i="' + i + '">' + (on ? '✓ ' : '') + esc(titulo) + '<small>' + esc(on ? 'Se está viendo ahora' : pie) + '</small></div>';
+  }
+  function ver(texto) {
+    var h = '<h3>¿QUÉ CAMPEONATO SE VE EN LA WEB?</h3>' + op(-1, 'EL NUEVO, EN DIRECTO', S.hoja, !S.guardado) + '<div class="cwT">GUARDADOS</div>';
+    L.forEach(function (x, i) { h += op(i, x.nombre, 'Guardado el ' + x.fecha, S.guardado && x.id === S.id); });
+    g('cajaCW').innerHTML = h + (texto ? '<div style="color:#666">' + esc(texto) + '</div>' : '') + '<button type="button" class="cwB" style="background:#999">CANCELAR</button>';
+    g('cajaCW').querySelector('.cwB').onclick = cerrar;
+    Array.prototype.forEach.call(g('cajaCW').querySelectorAll('.cwO'), function (e) { e.onclick = function () { elegir(Number(e.getAttribute('data-i'))); }; });
+    g('capaCW').style.display = 'flex';
+  }
+  function abrir() {
+    if (ocupado) return;
+    var t = ++turno;
+    L = []; ver('Cargando la lista…');
+    google.script.run
+      .withSuccessHandler(function (r) { if (t !== turno) return; L = r.lista || []; ver(L.length ? '' : 'No hay ninguno guardado. Se guardan solos al hacer NUEVO CAMPEONATO.'); })
+      .withFailureHandler(function () { if (t === turno) ver('No se ha podido cargar la lista. Hace falta cobertura.'); })
+      .ctoWebLista(credencial);
+  }
+  function elegir(i) {
+    var id = i < 0 ? '' : L[i].id, igual = i < 0 ? !S.guardado : S.guardado && id === S.id;
+    cerrar();
+    if (igual || ocupado) return;
+    ocupado = true; mensaje(''); g('espera').style.display = 'flex';
+    google.script.run
+      .withSuccessHandler(function (d) { ocupado = false; g('espera').style.display = 'none'; pintar(d); if (d.aviso) avisar(d.aviso); })
+      .withFailureHandler(function (e) { ocupado = false; g('espera').style.display = 'none'; avisar(e.message || String(e)); })
+      .ctoWebElegir(credencial, id);
+  }
+  pintar = function (d) { base(d); if (d && d.ctoWeb) { S = d.ctoWeb; cuadro(); } };
+})();
+</script>
